@@ -1,0 +1,5 @@
+# /etc/sudoers.d/foret-homelab sur dell-2 (installer avec : sudo visudo -cf ce-fichier && sudo install -m 0440 …)
+# Le compte du service ne peut lancer que ces commandes, avec ces arguments exacts.
+foret-homelab ALL=(root) NOPASSWD: /usr/sbin/smartctl -H -A -i -j /dev/sd[a-z]
+foret-homelab ALL=(root) NOPASSWD: /usr/bin/mount /mnt/backup/aisidian-restic
+foret-homelab ALL=(root) NOPASSWD: /usr/bin/tailscale funnel status

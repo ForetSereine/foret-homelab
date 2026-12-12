@@ -1,0 +1,12 @@
+#!/bin/sh
+case "$1" in
+  ps) echo '{"Names":"aisidian-mcp-1","Status":"Up 3 hours (healthy)","Image":"aisidian-mcp"}'
+      echo '{"Names":"planque-planque-1","Status":"Up 3 hours","Image":"planque"}' ;;
+  logs) echo "démarrage OK"; echo "password=supersecret123 token: abcdefghijkl"; echo "erreur NFS" >&2 ;;
+  restart) echo "$2" ;;
+  exec) cat <<'J'
+[{"time":"2026-12-12T17:05:00Z","short_id":"51991778","paths":["/vault"]},{"time":"2026-12-12T18:05:00Z","short_id":"a1b2c3d4","paths":["/vault"]}]
+J
+  ;;
+  *) echo "faux docker: $*" ;;
+esac

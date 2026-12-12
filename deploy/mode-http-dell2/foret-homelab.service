@@ -1,0 +1,20 @@
+[Unit]
+Description=foret-homelab, serveur MCP du homelab
+After=network-online.target docker.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=foret-homelab
+Group=foret-homelab
+ExecStart=/opt/foret-homelab/venv/bin/foret-homelab serve --config /etc/foret-homelab/config.toml
+Restart=on-failure
+RestartSec=5
+StateDirectory=foret-homelab
+StateDirectoryMode=0700
+UMask=0077
+# Pas de ProtectSystem, ProtectHome ni PrivateTmp : ils placent le service dans un espace de montage
+# privé, et `sudo mount /mnt/backup/aisidian-restic` (action remonter-nfs-restic) ne monterait alors
+# le partage que pour le service, pas pour dell-2. La sécurité repose sur sudoers et la liste blanche.
+
+[Install]
+WantedBy=multi-user.target

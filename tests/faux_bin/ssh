@@ -1,0 +1,17 @@
+#!/bin/sh
+# Faux ssh : ignore les options et exécute la commande distante en local.
+# L'hôte 127.0.0.2 simule une machine injoignable (éteinte ou limite de connexions).
+hote=""
+[ -n "${FAUX_SSH_LOG:-}" ] && echo connexion >> "$FAUX_SSH_LOG"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-p) shift 2 ;;
+    --) shift; break ;;
+    *) hote="${1#*@}"; shift ;;
+  esac
+done
+if [ "$hote" = "127.0.0.2" ]; then
+  echo "ssh: connect to host 127.0.0.2 port 22: Connection timed out" >&2
+  exit 255
+fi
+exec sh -c "$*"

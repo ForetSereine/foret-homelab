@@ -1,0 +1,22 @@
+#!/bin/sh
+# Commande forcée SSH pour dell-1 : /usr/local/bin/foret-homelab-distant
+# Dans ~foret/.ssh/authorized_keys de dell-1, devant la clé du service :
+#   command="/usr/local/bin/foret-homelab-distant",restrict ssh-ed25519 AAAA… foret-homelab@dell-2
+# Seules les commandes ci-dessous passent ; tout le reste est refusé et journalisé.
+
+set -eu
+cmd="${SSH_ORIGINAL_COMMAND:-}"
+
+case "$cmd" in
+  "sh -c 'uptime; free -h | head -2; df -h -x tmpfs -x devtmpfs -x overlay | head -12'")
+    uptime; free -h | head -2; df -h -x tmpfs -x devtmpfs -x overlay | head -12 ;;
+  "cat /proc/mdstat")
+    cat /proc/mdstat ;;
+  "sudo -n smartctl -H -A -i -j /dev/sd"[a-z])
+    disque="${cmd##* }"
+    exec sudo -n /usr/sbin/smartctl -H -A -i -j "$disque" ;;
+  *)
+    logger -t foret-homelab "commande refusée : $cmd"
+    echo "commande non autorisée" >&2
+    exit 126 ;;
+esac

@@ -1,0 +1,70 @@
+# Configuration de foret-homelab sur le PC fixe (Windows).
+# installer.ps1 la copie dans %LOCALAPPDATA%\foret-homelab\config.toml.
+# Les commandes sont des listes (argv) : aucune ligne de shell n'est acceptée, c'est voulu.
+# Le MCP se connecte aux serveurs par SSH avec ta clé habituelle (celle de C:\Users\<toi>\.ssh).
+
+# Journal d'audit et données : %LOCALAPPDATA%\foret-homelab par défaut.
+# dossier_donnees = "C:/Users/<toi>/AppData/Local/foret-homelab"
+
+[services]
+machine = "dell-2"               # porte Docker, Restic et Tailscale
+
+# ---------------------------------------------------------------- machines
+[[machines]]
+nom = "dell-1"
+role = "NAS OpenMediaVault, RAID 5"
+acces = "ssh"
+hote = "192.168.0.230"
+ssh_utilisateur = "foret"
+mac = "00:00:00:00:00:00"        # à remplacer : `ip -br link` sur dell-1 (carte branchée)
+broadcast = "192.168.0.255"      # pas 255.255.255.255 : avec VMware et Tailscale, Windows l'enverrait sur la mauvaise carte
+disques = ["/dev/sda", "/dev/sdb", "/dev/sdc", "/dev/sdd"]
+raid = true
+
+[[machines]]
+nom = "dell-2"
+role = "services Docker (AIsidian, Planque, SimpleX)"
+acces = "ssh"
+hote = "192.168.0.231"
+ssh_utilisateur = "foret"
+mac = "00:00:00:00:00:00"        # à remplacer : `ip -br link` sur dell-2
+broadcast = "192.168.0.255"
+disques = ["/dev/sda", "/dev/sdb", "/dev/sdc", "/dev/sdd"]
+
+[[machines]]
+nom = "passerelle"
+role = "passerelle SSH / Wake-on-LAN, site Forêt Sereine"
+acces = "aucun"                  # seulement surveillée (le port répond ou pas)
+hote = "192.168.0.X"             # à remplacer, ou supprimer ce bloc
+port_test = 443
+
+# ---------------------------------------------------------------- Docker (dell-2)
+[docker]
+# Seuls ces conteneurs peuvent être redémarrés (noms de `docker ps`).
+conteneurs_redemarrables = [
+  "aisidian-mcp-1",
+  "aisidian-web-1",
+  "aisidian-livesync-1",
+  "aisidian-backup-1",
+  "planque-planque-1",
+]
+
+# ---------------------------------------------------------------- Restic (AIsidian, sur dell-2)
+[restic]
+# À vérifier : suppose que le conteneur de sauvegarde a le dépôt et le mot de passe dans son environnement.
+commande_snapshots = ["docker", "exec", "aisidian-backup-1", "restic", "snapshots", "--json"]
+# commande_sauvegarde = ["docker", "exec", "aisidian-backup-1", "…"]   # à compléter avec la commande réelle de la stack AIsidian
+age_max_h = 2
+
+[tailscale]
+commande_statut = ["sudo", "-n", "tailscale", "funnel", "status"]
+
+# ---------------------------------------------------------------- actions prédéfinies
+[[actions]]
+nom = "remonter-nfs-restic"
+description = "Remonte le partage NFS du NAS puis redémarre le conteneur de sauvegarde (panne du 10 décembre 2026)"
+machine = "dell-2"
+commandes = [
+  ["sudo", "-n", "mount", "/mnt/backup/aisidian-restic"],
+  ["docker", "restart", "aisidian-backup-1"],
+]
