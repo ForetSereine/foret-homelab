@@ -1,5 +1,7 @@
 # foret-homelab
 
+🇬🇧 [English version](README.en.md)
+
 Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de lancer des actions sûres**. Il tourne **sur le PC fixe sous Windows**, lancé par Claude Desktop (comme Craft Anything), et passe par **SSH avec ta clé habituelle** vers dell-1 et dell-2. Il n'expose rien sur Internet.
 
 ## Ce qu'il sait faire
@@ -71,7 +73,7 @@ Relancer `installer.ps1` depuis la nouvelle version : la config est gardée.
 - **`permission denied … docker.sock`** : `foret` n'est pas dans le groupe docker sur dell-2 (`sudo usermod -aG docker foret`, puis se reconnecter).
 - **Le réveil ne marche pas** : vérifier la MAC, que le Wake-on-LAN est activé dans le BIOS ou l'iDRAC, et garder `broadcast = "192.168.0.255"`.
 - **Outils absents dans Claude** : Claude tournait encore pendant la modification. `Stop-Process -Name claude -Force`, puis rouvrir. Journaux : `%LOCALAPPDATA%\Claude\logs\mcp*.log`.
-- **Restic** : la commande `docker exec aisidian-backup-1 restic snapshots --json` est à vérifier (dépôt et mot de passe dans l'environnement du conteneur ?). `lancer_sauvegarde` reste à compléter dans la config.
+- **Restic** : avec la stack AIsidian, `docker exec aisidian-backup-1 restic snapshots --json` fonctionne, et `lancer_sauvegarde` peut simplement redémarrer `aisidian-backup-1`, qui sauvegarde à chaque démarrage (vérifié le 13 décembre 2026).
 
 ## Ajouter une action
 Dans `config.toml` :
