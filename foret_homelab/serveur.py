@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-import time
+import shlex
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -19,17 +19,10 @@ from .audit import Audit
 from .auth import PORTEE, FournisseurOAuth, lire_secret_totp
 from .config import Config
 
-INSTRUCTIONS = """foret-homelab pilote le homelab d'Owen depuis son PC fixe sous Windows : deux Dell PowerEdge R340 (dell-1 = NAS OpenMediaVault en RAID 5, dell-2 = services Docker dont AIsidian, Planque et SimpleX) et une passerelle Debian. Les commandes passent par SSH avec sa clé.
-Règles :
-- Commence par `etat_homelab` pour voir ce qui est allumé. dell-1 et dell-2 sont éteints la nuit : une machine injoignable le soir ou tôt le matin est normale, et `reveiller` peut les allumer (compter 2 à 3 minutes pour un R340).
-- Les outils Docker, Restic et Tailscale passent par dell-2 : s'il est éteint, propose de le réveiller.
-- Les actions (`reveiller`, `redemarrer_conteneur`, `lancer_sauvegarde`, `lancer_action`) changent l'état du homelab : annonce à Owen ce que tu vas faire et pourquoi, puis fais-le. Aucune commande libre n'est possible, c'est voulu.
-- Tout est journalisé ; `journal_actions` montre l'historique.
-- Réponds en français. Ne recopie jamais de secret (mot de passe, jeton, adresse SimpleX) dans une note ou une réponse.
-- Un problème réglé avec ces outils va dans le journal des erreurs d'AIsidian (skill depannage-owen)."""
-
-CMD_ETAT = "uptime; free -h | head -2; df -h -x tmpfs -x devtmpfs -x overlay | head -12"
-SEPARATEUR = "===FORET-HOMELAB-FIN==="
+INSTRUCTIONS = """Homelab d'Owen piloté par SSH depuis son PC : dell-1 (NAS OMV, RAID 5), dell-2 (Docker : AIsidian, Planque, SimpleX), passerelle Debian.
+- Commence par `etat_homelab` (tableau de bord complet en un appel). Les serveurs sont éteints la nuit : `reveiller` (2-3 min de démarrage).
+- Les actions changent l'état du homelab : dis à Owen ce que tu fais et pourquoi. Pas de commande libre (voulu). Tout est journalisé.
+- Français. Jamais de secret recopié."""
 
 LECTURE = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 ACTION = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -45,7 +38,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
     audit = Audit(cfg.dossier_donnees / "audit.log")
 
     if not avec_auth:
-        mcp = MCPServer(name="foret-homelab", title="Homelab ForetSereine", instructions=INSTRUCTIONS, version="0.2.1")
+        mcp = MCPServer(name="foret-homelab", title="Homelab ForetSereine", instructions=INSTRUCTIONS, version="0.3.0")
     elif fournisseur is None:
         fournisseur = FournisseurOAuth(
             issuer=cfg.issuer,
@@ -62,7 +55,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
             name="foret-homelab",
             title="Homelab ForetSereine",
             instructions=INSTRUCTIONS,
-            version="0.2.1",
+            version="0.3.0",
             auth_server_provider=fournisseur,
             auth=AuthSettings(
                 issuer_url=cfg.issuer,
@@ -118,192 +111,148 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=LECTURE)
     async def etat_homelab() -> str:
-        """Vue d'ensemble : quelles machines répondent, et pour celles qu'on peut interroger, durée d'allumage, charge, mémoire et espace disque."""
-        lignes = ["État du homelab (heure des serveurs dans la sortie de uptime)"]
-        for m in cfg.machines.values():
-            titre = f"\n## {m.nom} ({m.role or 'sans rôle'})"
-            if m.acces != "ssh":  # local ou simple surveillance : test de port
-                ok = await joignable(m)
-                lignes.append(f"{titre} : {'répond' if ok else 'ne répond pas'}")
-                if ok and m.acces == "local":
-                    r = await executeur.executer(m, ["sh", "-c", CMD_ETAT], 15)
-                    lignes.append(r.texte())
-                continue
-            # SSH : une seule connexion, qui sert aussi de test
-            r = await executeur.executer(m, ["sh", "-c", CMD_ETAT], 15)
-            if r.injoignable:
-                lignes.append(f"{titre} : ne répond pas en SSH ({r.erreur.strip()})")
-            else:
-                lignes.append(f"{titre} : répond\n{r.texte()}")
+        """Tableau de bord en un appel : machines, charge, RAM, disques, RAID, conteneurs à problème, âge de la dernière sauvegarde."""
+        import asyncio
+
+        async def une(m):
+            if m.acces == "aucun":
+                return f"{m.nom} {'✓ répond' if await joignable(m) else '✗ ne répond pas'}"
+            parties = [("sys", "cat /proc/uptime /proc/loadavg; free -m; df -P -x tmpfs -x devtmpfs -x overlay -x efivarfs")]
+            if m.raid:
+                parties.append(("raid", "cat /proc/mdstat"))
+            if m.nom == cfg.machine_services:
+                parties.append(("docker", "docker ps -a --format '{{.Names}}|{{.Status}}'"))
+                if cfg.commande_snapshots:
+                    parties.append(("restic", shlex.join(cfg.commande_snapshots)))
+            script = "; ".join(f"echo {MARQUE}{nom}; {cmd}" for nom, cmd in parties)
+            r = await executeur.executer(m, ["sh", "-c", script], 45)
+            if r.injoignable or (m.acces == "local" and not r.sortie):
+                return f"{m.nom} ✗ ne répond pas"
+            return tableau_machine(m.nom, decouper(r.sortie), cfg.age_max_sauvegarde_h)
+
+        lignes = await asyncio.gather(*(une(m) for m in cfg.machines.values()))
         return "\n".join(lignes)
 
     @mcp.tool(annotations=LECTURE)
-    async def conteneurs() -> str:
-        """Liste les conteneurs Docker de dell-2 avec leur état et leur santé (healthy, unhealthy, exited…)."""
-        r = await sur_services(["docker", "ps", "-a", "--format", "{{json .}}"], 20)
-        if isinstance(r, str):
-            return r
-        if not r.ok:
-            return r.texte()
-        sortie = []
-        for l in r.sortie.splitlines():
-            try:
-                c = json.loads(l)
-            except json.JSONDecodeError:
-                continue
-            sortie.append(f"- {c.get('Names')} : {c.get('Status')} (image {c.get('Image')})")
-        return "\n".join(sortie) or "Aucun conteneur."
-
-    @mcp.tool(annotations=LECTURE)
-    async def journaux_conteneur(nom: str, depuis: str = "1h", lignes: int = 200, filtre: str = "") -> str:
-        """Dernières lignes du journal d'un conteneur de dell-2. `depuis` : durée Docker (30m, 2h, 24h). `filtre` : expression régulière optionnelle (insensible à la casse). Les secrets reconnus sont masqués."""
+    async def journaux_conteneur(nom: str, depuis: str = "1h", lignes: int = 60, filtre: str = "") -> str:
+        """Fin du journal d'un conteneur de dell-2. depuis : 30m, 2h, 24h. filtre : regex. Lignes répétées regroupées, secrets masqués."""
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", nom):
             return "Nom de conteneur invalide."
         if not re.fullmatch(r"\d{1,4}[smhd]?", depuis):
-            return "`depuis` doit ressembler à 30m, 2h ou 24h."
-        lignes = max(1, min(int(lignes), 2000))
+            return "depuis : 30m, 2h ou 24h."
+        lignes = max(1, min(int(lignes), 500))
         r = await sur_services(["docker", "logs", "--since", depuis, "--tail", str(lignes), nom], 30)
         if isinstance(r, str):
             return r
-        texte = r.sortie + r.erreur  # docker logs écrit souvent sur stderr
+        texte = (r.sortie + r.erreur).splitlines()
         if filtre:
             try:
                 motif = re.compile(filtre, re.IGNORECASE)
             except re.error as e:
                 return f"Filtre invalide : {e}"
-            texte = "\n".join(l for l in texte.splitlines() if motif.search(l))
-        if r.code not in (0,) and not texte.strip():
-            return r.texte()
-        return executeur.tronquer(executeur.masquer(texte.strip() or "(rien sur cette période)"))
+            texte = [l for l in texte if motif.search(l)]
+        return executeur.tronquer(executeur.masquer(regrouper(texte) or "(rien sur cette période)"), 6000)
 
     @mcp.tool(annotations=LECTURE)
     async def sante_disques(nom_machine: str) -> str:
-        """Résumé SMART des disques déclarés d'une machine (état global, température, heures, secteurs réalloués ou en attente, défauts SAS)."""
+        """Résumé SMART des disques d'une machine (état, °C, heures, défauts)."""
         m = machine(nom_machine)
-        if m.acces == "aucun":
-            return f"{m.nom} n'est pas interrogeable."
-        if not m.disques:
-            return f"Aucun disque déclaré pour {m.nom} dans la configuration."
-        # Une seule connexion SSH pour tous les disques (chemins déjà validés par la config).
-        script = "; ".join(f"sudo -n smartctl -H -A -i -j {d}; echo {SEPARATEUR}" for d in m.disques)
+        if m.acces == "aucun" or not m.disques:
+            return f"Pas de disques interrogeables pour {m.nom}."
+        script = "; ".join(f"sudo -n smartctl -H -A -i -j {d}; echo {MARQUE}" for d in m.disques)
         r = await executeur.executer(m, ["sh", "-c", script], 30 + 15 * len(m.disques))
         if r.injoignable:
             return injoignable(m, r)
-        morceaux = r.sortie.split(SEPARATEUR)
         sortie = []
-        for d, brut in zip(m.disques, morceaux):
+        for d, brut in zip(m.disques, r.sortie.split(MARQUE)):
             try:
-                j = json.loads(brut)
+                sortie.append(resumer_smart(d, json.loads(brut)))
             except json.JSONDecodeError:
-                sortie.append(f"- {d} : lecture impossible")
-                continue
-            sortie.append("- " + resumer_smart(d, j))
-        if len(sortie) < len(m.disques) or any("lecture impossible" in l for l in sortie):
-            sortie.append(r.texte() if r.erreur.strip() else "")
-        return "\n".join(l for l in sortie if l)
+                sortie.append(f"{d} : lecture impossible")
+        if any("impossible" in l for l in sortie) and r.erreur.strip():
+            sortie.append(executeur.tronquer(executeur.masquer(r.erreur.strip()), 600))
+        return "\n".join(sortie)
 
     @mcp.tool(annotations=LECTURE)
-    async def etat_raid(nom_machine: str = "dell-1") -> str:
-        """État du RAID logiciel (mdadm) : contenu de /proc/mdstat et disques manquants."""
-        m = machine(nom_machine)
-        if not m.raid:
-            return f"Pas de RAID déclaré pour {m.nom}."
-        r = await executeur.executer(m, ["cat", "/proc/mdstat"], 15)
-        if r.injoignable:
-            return injoignable(m, r)
-        if not r.ok:
-            return r.texte()
-        return analyser_mdstat(r.sortie) + "\n\n" + r.sortie.strip()
-
-    @mcp.tool(annotations=LECTURE)
-    async def sauvegardes(nombre: int = 10) -> str:
-        """Derniers instantanés Restic du vault AIsidian et âge du plus récent (alerte s'il est trop vieux, nuits d'extinction prises en compte par Owen)."""
+    async def sauvegardes(nombre: int = 3) -> str:
+        """Derniers instantanés Restic d'AIsidian et âge du plus récent."""
         if not cfg.commande_snapshots:
-            return "restic.commande_snapshots n'est pas configurée."
+            return "restic.commande_snapshots non configurée."
         r = await sur_services(cfg.commande_snapshots, 60)
         if isinstance(r, str):
             return r
-        if not r.ok:
-            return r.texte()
         try:
             snaps = json.loads(r.sortie)
         except json.JSONDecodeError:
             return r.texte()
-        return resumer_snapshots(snaps, max(1, min(nombre, 50)), cfg.age_max_sauvegarde_h)
+        return resumer_snapshots(snaps, max(1, min(nombre, 30)), cfg.age_max_sauvegarde_h)
 
     @mcp.tool(annotations=LECTURE)
     async def exposition_tailscale() -> str:
-        """Ce que Tailscale Serve et Funnel publient sur dell-2 (ports, chemins, public ou tailnet)."""
+        """Ce que Tailscale Serve/Funnel publie sur dell-2."""
         r = await sur_services(cfg.commande_exposition, 15)
-        return r if isinstance(r, str) else r.texte()
+        if isinstance(r, str):
+            return r
+        utiles = [l.rstrip() for l in r.sortie.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        return "\n".join(utiles) or r.texte()
 
     @mcp.tool(annotations=LECTURE)
-    async def lister_actions() -> str:
-        """Actions prédéfinies qu'on peut lancer avec `lancer_action`, et conteneurs qu'on a le droit de redémarrer."""
-        lignes = ["Actions prédéfinies :"]
-        for a in cfg.actions.values():
-            lignes.append(f"- {a.nom} ({a.machine}) : {a.description}")
-        if len(lignes) == 1:
-            lignes.append("- aucune")
-        lignes.append("\nConteneurs redémarrables : " + (", ".join(cfg.conteneurs_redemarrables) or "aucun"))
+    async def lister_actions(historique: int = 0) -> str:
+        """Actions possibles (actions prédéfinies, conteneurs redémarrables, machines réveillables) ; historique = nombre de dernières actions journalisées à afficher."""
         reveil = [m.nom for m in cfg.machines.values() if m.mac and m.acces != "local"]
-        lignes.append("Machines réveillables (Wake-on-LAN) : " + (", ".join(reveil) or "aucune"))
+        lignes = [f"- {a.nom} ({a.machine}) : {a.description}" for a in cfg.actions.values()] or ["- aucune action prédéfinie"]
+        lignes.append("Redémarrables : " + (", ".join(cfg.conteneurs_redemarrables) or "aucun"))
+        lignes.append("Réveillables : " + (", ".join(reveil) or "aucune"))
+        if historique:
+            for e in audit.dernieres(max(1, min(historique, 50))):
+                lignes.append(f"· {e['date'][:16]} {e['outil']} {json.dumps(e['details'], ensure_ascii=False)} → {e['resultat'][:80]}")
         return "\n".join(lignes)
-
-    @mcp.tool(annotations=LECTURE)
-    async def journal_actions(nombre: int = 20) -> str:
-        """Historique des actions lancées par ce serveur (date, client, outil, résultat)."""
-        entrees = audit.dernieres(max(1, min(nombre, 200)))
-        if not entrees:
-            return "Aucune action enregistrée."
-        return "\n".join(f"- {e['date']} {e['outil']} {json.dumps(e['details'], ensure_ascii=False)} → {e['resultat']}" for e in entrees)
 
     # ------------------------------------------------------------------ actions
 
     @mcp.tool(annotations=ACTION)
     async def reveiller(nom_machine: str) -> str:
-        """Envoie un paquet Wake-on-LAN à une machine éteinte (dell-1, dell-2…). Compter 2 à 3 minutes de démarrage pour un R340."""
+        """Wake-on-LAN d'une machine éteinte (dell-1, dell-2)."""
         m = machine(nom_machine)
         if m.acces == "local":
-            return "Ce serveur tourne sur cette machine : elle est forcément allumée."
+            return "Machine locale, forcément allumée."
         if not m.mac:
-            return f"Pas d'adresse MAC configurée pour {m.nom}."
+            return f"Pas de MAC configurée pour {m.nom}."
         if await joignable(m):
-            res = f"{m.nom} répond déjà, rien envoyé."
+            res = f"{m.nom} répond déjà."
         else:
             wol.envoyer(m.mac, m.broadcast)
-            res = f"Paquet magique envoyé à {m.nom}. Compter 1 à 3 minutes de démarrage (un R340 est lent à passer le POST), puis relancer `etat_homelab`."
+            res = f"Paquet magique envoyé à {m.nom} : 2 à 3 min de démarrage, puis `etat_homelab`."
         audit.ecrire("reveiller", {"machine": m.nom}, res, _client())
         return res
 
     @mcp.tool(annotations=ACTION)
     async def redemarrer_conteneur(nom: str) -> str:
-        """Redémarre un conteneur Docker de dell-2, uniquement s'il est dans la liste autorisée (voir `lister_actions`)."""
+        """Redémarre un conteneur de dell-2 de la liste autorisée."""
         if nom not in cfg.conteneurs_redemarrables:
-            res = f"Refusé : {nom} n'est pas dans la liste des conteneurs redémarrables."
-            audit.ecrire("redemarrer_conteneur", {"conteneur": nom}, res, _client())
-            return res
-        r = await sur_services(["docker", "restart", nom], 120)
-        res = r if isinstance(r, str) else (f"{nom} redémarré." if r.ok else r.texte())
+            res = f"Refusé : {nom} n'est pas redémarrable."
+        else:
+            r = await sur_services(["docker", "restart", nom], 120)
+            res = r if isinstance(r, str) else (f"{nom} redémarré." if r.ok else r.texte())
         audit.ecrire("redemarrer_conteneur", {"conteneur": nom}, res, _client())
         return res
 
     @mcp.tool(annotations=ACTION)
     async def lancer_sauvegarde() -> str:
-        """Lance tout de suite une sauvegarde Restic du vault AIsidian vers le NAS (commande fixée dans la configuration)."""
+        """Lance une sauvegarde Restic d'AIsidian (commande de la config) ; vérifier ensuite avec `sauvegardes`."""
         if not cfg.commande_sauvegarde:
-            return "restic.commande_sauvegarde n'est pas configurée."
+            return "restic.commande_sauvegarde non configurée."
         r = await sur_services(cfg.commande_sauvegarde, 900)
-        res = r if isinstance(r, str) else (("Sauvegarde terminée.\n" if r.ok else "Échec de la sauvegarde.\n") + r.texte())
+        res = r if isinstance(r, str) else (("Sauvegarde lancée." if r.ok else "Échec.\n" + r.texte()))
         audit.ecrire("lancer_sauvegarde", {}, res, _client())
         return res
 
     @mcp.tool(annotations=ACTION)
     async def lancer_action(nom: str) -> str:
-        """Lance une action prédéfinie de la configuration (liste avec `lister_actions`). Les commandes s'enchaînent et s'arrêtent à la première erreur."""
+        """Lance une action prédéfinie (voir `lister_actions`) ; arrêt à la première erreur."""
         a = cfg.actions.get(nom)
         if not a:
-            return f"Action inconnue : {nom}. Voir `lister_actions`."
+            return f"Action inconnue : {nom}."
         m = machine(a.machine)
         if m.acces != "ssh" and not await joignable(m):
             res = f"{m.nom} ne répond pas, action non lancée."
@@ -316,9 +265,8 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
                 res = injoignable(m, r) + " Action non lancée."
                 audit.ecrire("lancer_action", {"action": nom}, res, _client())
                 return res
-            comptes.append(f"[{i}/{len(a.commandes)}] {' '.join(cmd)}\n{r.texte()}")
+            comptes.append(f"[{i}/{len(a.commandes)}] {'OK' if r.ok else 'échec'}" + ("" if r.ok else "\n" + r.texte()))
             if not r.ok:
-                comptes.append("Arrêt : cette étape a échoué.")
                 break
         res = "\n".join(comptes)
         audit.ecrire("lancer_action", {"action": nom}, res, _client())
@@ -329,12 +277,100 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
 # ---------------------------------------------------------------------- analyse
 
+MARQUE = "@@FH@@"
+
+
+def decouper(sortie: str) -> dict[str, str]:
+    """Découpe la sortie du script du tableau de bord en sections nommées."""
+    sections, nom = {}, None
+    for ligne in sortie.splitlines():
+        if ligne.startswith(MARQUE):
+            nom = ligne[len(MARQUE):].strip()
+            sections[nom] = []
+        elif nom:
+            sections[nom].append(ligne)
+    return {k: "\n".join(v) for k, v in sections.items()}
+
+
+def duree(secondes: float) -> str:
+    m = int(secondes // 60)
+    if m < 60:
+        return f"{m} min"
+    h, m = divmod(m, 60)
+    return f"{h} h {m:02d}" if h < 48 else f"{h // 24} j"
+
+
+def nom_montage(point: str) -> str:
+    if point.startswith("/srv/dev-disk"):
+        return "données"
+    if point.startswith("/mnt/"):
+        return point.rsplit("/", 1)[-1]
+    return point
+
+
+def tableau_machine(nom: str, sec: dict[str, str], age_max_h: float) -> str:
+    lignes = sec.get("sys", "").splitlines()
+    morceaux = []
+    try:
+        morceaux.append(f"allumé depuis {duree(float(lignes[0].split()[0]))}, charge {lignes[1].split()[0]}")
+    except (IndexError, ValueError):
+        pass
+    for l in lignes:
+        if l.startswith("Mem:"):
+            c = l.split()
+            morceaux.append(f"RAM {int(c[2]) / 1024:.1f}/{int(c[1]) / 1024:.0f} Go")
+    disques = []
+    for l in lignes:
+        c = l.split()
+        if len(c) >= 6 and c[4].endswith("%") and c[5].startswith("/") and not c[5].startswith("/boot"):
+            pct = int(c[4].rstrip("%"))
+            disques.append(f"{nom_montage(c[5])} {pct} %" + (" ⚠" if pct >= 85 else ""))
+    if disques:
+        morceaux.append("disques " + ", ".join(disques))
+    sortie = [f"{nom} ✓ " + " · ".join(morceaux)]
+    if "raid" in sec:
+        sortie.append("  RAID : " + analyser_mdstat(sec["raid"]).replace("\n", " ; "))
+    if "docker" in sec:
+        actifs, normaux, soucis = 0, 0, []
+        for l in sec["docker"].splitlines():
+            if "|" not in l:
+                continue
+            n, statut = l.split("|", 1)
+            if "unhealthy" in statut or "Restarting" in statut or (statut.startswith("Exited") and not statut.startswith("Exited (0)")):
+                soucis.append(f"{n} ({statut})")
+            elif statut.startswith("Up"):
+                actifs += 1
+            else:
+                normaux += 1
+        txt = f"  Conteneurs : {actifs} actifs, {normaux} terminés normalement"
+        sortie.append(txt + (" ; ⚠ " + ", ".join(soucis) if soucis else " ; aucun problème"))
+    if "restic" in sec:
+        try:
+            snaps = json.loads(sec["restic"])
+            sortie.append("  Sauvegarde : " + resumer_snapshots(snaps, 0, age_max_h))
+        except json.JSONDecodeError:
+            sortie.append("  Sauvegarde : lecture impossible")
+    return "\n".join(sortie)
+
+
+def regrouper(lignes: list[str]) -> str:
+    """Regroupe les lignes identiques consécutives (journaux qui se répètent)."""
+    sortie, prec, n = [], None, 0
+    for l in lignes + [None]:
+        if l == prec:
+            n += 1
+            continue
+        if prec is not None:
+            sortie.append(prec + (f"  (×{n})" if n > 1 else ""))
+        prec, n = l, 1
+    return "\n".join(sortie)
+
 def resumer_smart(disque: str, j: dict) -> str:
     modele = j.get("model_name") or j.get("scsi_model_name") or j.get("product") or "?"
     ok = (j.get("smart_status") or {}).get("passed")
     temp = (j.get("temperature") or {}).get("current")
     heures = (j.get("power_on_time") or {}).get("hours")
-    morceaux = [f"{disque} ({modele}) : {'OK' if ok else 'ÉCHEC' if ok is False else 'état inconnu'}"]
+    morceaux = [f"{disque} {modele} {'OK' if ok else 'ÉCHEC' if ok is False else '?'}"]
     if temp is not None:
         morceaux.append(f"{temp} °C")
     if heures is not None:
@@ -345,11 +381,11 @@ def resumer_smart(disque: str, j: dict) -> str:
             val = (attrs[ident].get("raw") or {}).get("value", 0)
             morceaux.append(f"{libelle} {val}")
     if "scsi_grown_defect_list" in j:
-        morceaux.append(f"défauts acquis {j['scsi_grown_defect_list']}")
+        morceaux.append(f"défauts {j['scsi_grown_defect_list']}")
     erreurs = j.get("scsi_error_counter_log") or {}
     non_corr = sum((v or {}).get("total_uncorrected_errors", 0) for v in erreurs.values() if isinstance(v, dict))
     if erreurs:
-        morceaux.append(f"erreurs non corrigées {non_corr}")
+        morceaux.append(f"non corrigées {non_corr}")
     return ", ".join(morceaux)
 
 
@@ -367,17 +403,18 @@ def analyser_mdstat(texte: str) -> str:
 
 def resumer_snapshots(snaps: list[dict], nombre: int, age_max_h: float) -> str:
     if not snaps:
-        return "Aucun instantané dans le dépôt."
+        return "aucun instantané."
     def date(s):
         return datetime.fromisoformat(s["time"].replace("Z", "+00:00"))
     snaps = sorted(snaps, key=date)
     dernier = date(snaps[-1])
     age_h = (datetime.now(timezone.utc) - dernier).total_seconds() / 3600
-    alerte = f" ⚠ plus vieux que {age_max_h:g} h" if age_h > age_max_h else ""
-    lignes = [f"{len(snaps)} instantané(s) listé(s). Le plus récent a {age_h:.1f} h{alerte}."]
-    for s in snaps[-nombre:][::-1]:
-        lignes.append(f"- {date(s).astimezone().strftime('%Y-%m-%d %H:%M')} id {s.get('short_id', s.get('id', '?')[:8])} ({', '.join(s.get('paths', []))})")
-    return "\n".join(lignes)
+    etat = f"⚠ plus de {age_max_h:g} h" if age_h > age_max_h else "✓"
+    tete = f"dernière il y a {age_h:.1f} h ({dernier.astimezone().strftime('%d/%m %H:%M')}) {etat}, {len(snaps)} au total"
+    if not nombre:
+        return tete
+    autres = [f"{date(s).astimezone().strftime('%d/%m %H:%M')} {s.get('short_id', s.get('id', '?')[:8])}" for s in snaps[-nombre:][::-1]]
+    return tete + "\n" + "\n".join(autres)
 
 
 # ---------------------------------------------------------------------- application ASGI

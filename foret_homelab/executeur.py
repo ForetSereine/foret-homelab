@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from .config import Machine
 
-TAILLE_MAX = 20_000
+TAILLE_MAX = 8_000
 
 _MOTIFS_SECRETS = [
     re.compile(r"(?i)\b(password|passwd|mot_de_passe|pwd|token|secret|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"),

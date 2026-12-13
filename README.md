@@ -6,18 +6,18 @@ Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de la
 
 | Outil | Type | Rôle |
 | --- | --- | --- |
-| `etat_homelab` | lecture | Machines qui répondent, uptime, charge, mémoire, disques |
-| `conteneurs` | lecture | `docker ps -a` sur dell-2, avec la santé des conteneurs |
-| `journaux_conteneur` | lecture | Logs d'un conteneur (durée, filtre regex), secrets masqués |
+| `etat_homelab` | lecture | Tableau de bord en un appel : machines, charge, RAM, disques, RAID, conteneurs à problème, âge de la dernière sauvegarde |
+| `journaux_conteneur` | lecture | Fin du journal d'un conteneur (lignes répétées regroupées, secrets masqués) |
 | `sante_disques` | lecture | Résumé SMART (SAS et SATA) des disques déclarés |
-| `etat_raid` | lecture | `/proc/mdstat` de dell-1, alerte si un disque manque |
-| `sauvegardes` | lecture | Instantanés Restic d'AIsidian et âge du dernier |
+| `sauvegardes` | lecture | Derniers instantanés Restic d'AIsidian |
 | `exposition_tailscale` | lecture | Ce que Serve et Funnel publient sur dell-2 |
-| `lister_actions`, `journal_actions` | lecture | Actions possibles et historique |
+| `lister_actions` | lecture | Actions possibles, et historique des actions avec `historique=N` |
 | `reveiller` | action | Wake-on-LAN de **dell-1 et dell-2** |
 | `redemarrer_conteneur` | action | Seulement les conteneurs de la liste blanche |
 | `lancer_sauvegarde` | action | Commande Restic fixée dans la config |
 | `lancer_action` | action | Actions prédéfinies (ex. `remonter-nfs-restic`) |
+
+Les sorties sont volontairement courtes (une ligne par machine, rien quand tout va bien) pour consommer peu de tokens : une seule connexion SSH par machine et par outil.
 
 Volontairement **absent** : extinction, commandes libres, suppression. Chaque action est journalisée dans `%LOCALAPPDATA%\foret-homelab\audit.log`.
 
@@ -92,4 +92,4 @@ Le code garde un mode `foret-homelab serve` (OAuth mot de passe + TOTP, publié 
 pip install -e '.[test]'
 python -m pytest -q tests
 ```
-6 tests : mode local stdio, dell-2 éteint, flux OAuth complet du mode HTTP, outils, masquage des secrets, liste blanche, Wake-on-LAN. Les commandes système sont simulées par de faux `ssh`, `docker`, `smartctl`, `sudo` et `tailscale`.
+7 tests : mode local stdio, une seule connexion SSH par outil, dell-2 éteint, flux OAuth complet du mode HTTP, outils, masquage des secrets, liste blanche, Wake-on-LAN. Les commandes système sont simulées par de faux `ssh`, `docker`, `smartctl`, `sudo` et `tailscale`.

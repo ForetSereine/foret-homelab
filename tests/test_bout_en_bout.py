@@ -169,27 +169,31 @@ def test_flux_complet(serveur):
             async with ClientSession(lire, ecrire) as session:
                 await session.initialize()
                 outils = {o.name for o in (await session.list_tools()).tools}
-                assert {"etat_homelab", "conteneurs", "reveiller", "lancer_action", "sauvegardes"} <= outils
+                assert {"etat_homelab", "reveiller", "lancer_action", "sauvegardes", "lister_actions"} <= outils
+                assert "conteneurs" not in outils and len(outils) == 10
 
                 async def appel(outil, **args):
                     res = await session.call_tool(outil, args)
                     return "\n".join(getattr(b, "text", "") for b in res.content)
 
-                assert "aisidian-mcp-1" in await appel("conteneurs")
                 logs = await appel("journaux_conteneur", nom="aisidian-mcp-1")
                 assert "supersecret123" not in logs and "[masqué]" in logs and "erreur NFS" in logs
+                assert "ping  (×3)" in logs
                 assert "Refusé" in await appel("redemarrer_conteneur", nom="planque-planque-1")
                 assert "redémarré" in await appel("redemarrer_conteneur", nom="aisidian-mcp-1")
                 assert "Paquet magique envoyé" in await appel("reveiller", nom_machine="dell-1")
                 assert "répond déjà" in await appel("reveiller", nom_machine="dell-2")
                 assert "ST600MM0069" in await appel("sante_disques", nom_machine="dell-2")
                 assert "a1b2c3d4" in await appel("sauvegardes")
-                assert "bonjour" in await appel("lancer_action", nom="test-echo")
+                assert "[1/1] OK" in await appel("lancer_action", nom="test-echo")
                 assert "Action inconnue" in await appel("lancer_action", nom="rm-rf")
                 assert "/homelab" in await appel("exposition_tailscale")
                 etat = await appel("etat_homelab")
-                assert "dell-2" in etat and "dell-1" in etat and "ne répond pas" in etat
-                journal = await appel("journal_actions")
+                assert "dell-2 ✓" in etat and "dell-1 ✗ ne répond pas" in etat
+                assert "aisidian-backup-1 (Up 2 minutes (unhealthy))" in etat and "2 actifs, 1 terminés normalement" in etat
+                assert "Sauvegarde : dernière il y a" in etat and "RAM" in etat
+                assert len(etat) < 900, f"tableau de bord trop long : {len(etat)} caractères"
+                journal = await appel("lister_actions", historique=10)
                 assert "redemarrer_conteneur" in journal and "reveiller" in journal
 
     asyncio.run(appels())
@@ -264,19 +268,19 @@ age_max_h = 1000000
         async with stdio_client(params) as (lire, ecrire):
             async with ClientSession(lire, ecrire) as session:
                 init = await session.initialize()
-                assert "dell-1 et dell-2 sont éteints la nuit" in (init.instructions or "")
+                assert "éteints la nuit" in (init.instructions or "")
 
                 async def appel(outil, **args):
                     res = await session.call_tool(outil, args)
                     return "\n".join(getattr(b, "text", "") for b in res.content)
 
-                assert "aisidian-mcp-1" in await appel("conteneurs")
+                assert "aisidian-backup-1" in await appel("etat_homelab")
                 assert "a1b2c3d4" in await appel("sauvegardes")
                 assert "Paquet magique envoyé à dell-1" in await appel("reveiller", nom_machine="dell-1")
                 assert "répond déjà" in await appel("reveiller", nom_machine="dell-2")
-                assert "dell-1 injoignable en SSH" in await appel("etat_raid", nom_machine="dell-1")
+                assert "dell-1 ✗ ne répond pas" in await appel("etat_homelab")
                 assert "ST600MM0069" in await appel("sante_disques", nom_machine="dell-2")
-                assert "reveiller" in await appel("journal_actions")
+                assert "reveiller" in await appel("lister_actions", historique=5)
 
     asyncio.run(appels())
     assert (tmp_path / "audit.log").exists()
@@ -291,7 +295,7 @@ def test_services_eteint(tmp_path):
     mcp = creer_serveur(cfg)
 
     async def go():
-        res = await mcp.call_tool("conteneurs", {})
+        res = await mcp.call_tool("journaux_conteneur", {"nom": "x"})
         return str(res)
     assert "reveiller" in asyncio.run(go())
 
@@ -307,11 +311,14 @@ def test_une_seule_connexion_ssh_par_outil(tmp_path, faux_sshd):
     mcp = creer_serveur(cfg)
 
     async def go():
-        for outil, args in (("conteneurs", {}), ("sauvegardes", {}), ("sante_disques", {"nom_machine": "dell-2"}),
-                            ("etat_raid", {"nom_machine": "dell-1"})):
+        for outil, args in (("journaux_conteneur", {"nom": "x"}), ("sauvegardes", {}), ("sante_disques", {"nom_machine": "dell-2"})):
             avant = journal.read_text().count("\n") if journal.exists() else 0
             await mcp.call_tool(outil, args)
             apres = journal.read_text().count("\n")
             assert apres - avant == 1, f"{outil} a ouvert {apres - avant} connexions SSH"
+        # tableau de bord : une seule connexion SSH par machine (2 machines)
+        avant = journal.read_text().count("\n")
+        await mcp.call_tool("etat_homelab", {})
+        assert journal.read_text().count("\n") - avant == 2
     asyncio.run(go())
     del os.environ["FAUX_SSH_LOG"]
