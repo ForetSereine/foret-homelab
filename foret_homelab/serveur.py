@@ -14,18 +14,35 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import executeur, wol
+from . import autorisation, executeur, wol
 from .audit import Audit
 from .auth import PORTEE, FournisseurOAuth, lire_secret_totp
 from .config import Config
 
 INSTRUCTIONS = """Homelab d'Owen piloté par SSH depuis son PC : dell-1 (NAS OMV, RAID 5), dell-2 (Docker : AIsidian, Planque, SimpleX), passerelle Debian.
 - Commence par `etat_homelab` (tableau de bord complet en un appel). Les serveurs sont éteints la nuit : `reveiller` (2-3 min de démarrage).
-- Les actions changent l'état du homelab : dis à Owen ce que tu fais et pourquoi. Pas de commande libre (voulu). Tout est journalisé.
+- `inspecter` lit l'état système (disques, montages, réseau, services…) sans rien modifier.
+- Les actions changent l'état du homelab : dis à Owen ce que tu fais et pourquoi. Tout est journalisé.
+- `commande_admin` (si activée) : commande libre, exécutée seulement si Owen clique « Oui » dans une fenêtre sur son PC.
+  Une étape claire par appel, avec une raison lisible ; jamais d'effacement de disque sans avoir vérifié avec `inspecter` de quel disque il s'agit.
 - Français. Jamais de secret recopié."""
 
 LECTURE = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 ACTION = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+ADMIN = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+
+# Lecture seule, sans sudo : rien ici ne modifie la machine.
+INSPECTIONS = {
+    "disques": "lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL",
+    "montages": "findmnt -rn -o TARGET,SOURCE,FSTYPE -t ext4,xfs,btrfs,vfat,nfs,nfs4,cifs,zfs; echo; cat /etc/fstab",
+    "reseau": "ip -br addr; echo; ip route",
+    "ports": "ss -ltnH",
+    "services": "systemctl list-units --type=service --state=running --no-pager --plain --no-legend",
+    "systeme": "cat /etc/os-release; uname -r; df -h -x tmpfs -x devtmpfs -x overlay",
+    "omv": "dpkg-query -W -f='${Package} ${Version}\\n' 'openmediavault*' 2>/dev/null || echo 'OpenMediaVault non installé'",
+    "partages": "cat /etc/exports 2>/dev/null; testparm -s 2>/dev/null | grep -E '^\\[|path' || echo 'Samba absent ou sans partage'",
+}
+TAILLE_MAX_COMMANDE = 3000
 
 
 def _client() -> str | None:
@@ -33,12 +50,17 @@ def _client() -> str | None:
     return jeton.client_id if jeton else None
 
 
-def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: FournisseurOAuth | None = None) -> MCPServer:
-    """avec_auth=False : mode local (stdio, Claude Desktop). avec_auth=True : mode HTTP public avec OAuth."""
+def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: FournisseurOAuth | None = None,
+                  autoriser=None) -> MCPServer:
+    """avec_auth=False : mode local (stdio, Claude Desktop). avec_auth=True : mode HTTP public avec OAuth.
+
+    autoriser(titre, texte, delai_s) -> bool : validation humaine de commande_admin (fenêtre sur le PC par défaut).
+    """
     audit = Audit(cfg.dossier_donnees / "audit.log")
+    autoriser = autoriser or autorisation.demander
 
     if not avec_auth:
-        mcp = MCPServer(name="foret-homelab", title="Homelab ForetSereine", instructions=INSTRUCTIONS, version="0.3.0")
+        mcp = MCPServer(name="foret-homelab", title="Homelab ForetSereine", instructions=INSTRUCTIONS, version="0.4.0")
     elif fournisseur is None:
         fournisseur = FournisseurOAuth(
             issuer=cfg.issuer,
@@ -55,7 +77,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
             name="foret-homelab",
             title="Homelab ForetSereine",
             instructions=INSTRUCTIONS,
-            version="0.3.0",
+            version="0.4.0",
             auth_server_provider=fournisseur,
             auth=AuthSettings(
                 issuer_url=cfg.issuer,
@@ -196,6 +218,22 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
         utiles = [l.rstrip() for l in r.sortie.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         return "\n".join(utiles) or r.texte()
 
+    async def inspecter(nom_machine: str, quoi: str = "disques") -> str:
+        """Lecture seule d'une machine. quoi : disques, montages, reseau, ports, services, systeme, omv, partages."""
+        m = machine(nom_machine)
+        if quoi not in INSPECTIONS:
+            return f"quoi doit valoir : {', '.join(INSPECTIONS)}."
+        if m.acces == "aucun":
+            return f"{m.nom} n'est pas pilotable."
+        r = await executeur.executer(m, ["sh", "-c", INSPECTIONS[quoi]], 30)
+        if r.injoignable:
+            return injoignable(m, r)
+        return r.texte()
+
+    # Lecture système détaillée : mode local seulement (rien de plus exposé en mode HTTP public).
+    if not avec_auth:
+        mcp.tool(annotations=LECTURE)(inspecter)
+
     @mcp.tool(annotations=LECTURE)
     async def lister_actions(historique: int = 0) -> str:
         """Actions possibles (actions prédéfinies, conteneurs redémarrables, machines réveillables) ; historique = nombre de dernières actions journalisées à afficher."""
@@ -271,6 +309,48 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
         res = "\n".join(comptes)
         audit.ecrire("lancer_action", {"action": nom}, res, _client())
         return res
+
+    # ------------------------------------------------------------------ administration (validation humaine)
+    # Jamais en mode HTTP public : personne ne serait devant l'écran pour valider.
+    if cfg.admin_actif and not avec_auth:
+
+        @mcp.tool(annotations=ADMIN)
+        async def commande_admin(nom_machine: str, commande: str, raison: str, root: bool = True, delai_s: int = 300) -> str:
+            """Commande shell libre sur une machine autorisée (bash -c, en root via sudo par défaut).
+            Une fenêtre s'ouvre sur le PC d'Owen : rien ne s'exécute sans son « Oui ». raison : une phrase claire sur ce que fait la commande.
+            delai_s : durée max d'exécution (10 à 1800 s). Pour une installation longue qui coupe le réseau, lancer en arrière-plan (nohup … > journal &) puis relire le journal."""
+            m = machine(nom_machine)
+            if m.nom not in cfg.admin_machines:
+                return f"Refusé : {m.nom} n'est pas dans admin.machines ({', '.join(cfg.admin_machines) or 'aucune'})."
+            commande = commande.strip()
+            raison = " ".join(raison.split())
+            if not commande or "\x00" in commande:
+                return "Commande vide ou invalide."
+            if len(commande) > TAILLE_MAX_COMMANDE:
+                return f"Commande trop longue ({len(commande)} caractères, max {TAILLE_MAX_COMMANDE}) : découpe-la en étapes."
+            if not raison or len(raison) > 300:
+                return "raison obligatoire (une phrase, 300 caractères max)."
+            delai_s = max(10, min(int(delai_s), 1800))
+            qui = "root (sudo)" if root else m.ssh_utilisateur
+            texte = (f"Claude demande à exécuter une commande.\n\nMachine : {m.nom} ({m.hote or 'local'}), en tant que {qui}\n"
+                     f"Raison : {raison}\n\nCommande :\n{commande}\n\n"
+                     f"Oui = exécuter.  Non = refuser.  Refus automatique dans {cfg.admin_delai_validation_s} s.")
+            details = {"machine": m.nom, "root": root, "raison": raison, "commande": commande}
+            if not await autoriser(f"foret-homelab : commande sur {m.nom}", texte, cfg.admin_delai_validation_s):
+                res = "Refusé par Owen (ou délai de validation dépassé). Rien n'a été exécuté."
+                audit.ecrire("commande_admin", details, res, _client())
+                return res
+            argv = (["sudo", "-n", "bash", "-c", commande] if root else ["bash", "-c", commande])
+            r = await executeur.executer(m, argv, delai_s)
+            if r.injoignable:
+                res = injoignable(m, r)
+            elif root and r.code == 1 and "a password is required" in r.erreur:
+                res = (f"sudo demande un mot de passe sur {m.nom} : la règle deploy/sudoers-foret-admin n'est pas installée "
+                       "(voir README, section Administration).")
+            else:
+                res = r.texte()
+            audit.ecrire("commande_admin", details, res, _client())
+            return res
 
     return mcp
 

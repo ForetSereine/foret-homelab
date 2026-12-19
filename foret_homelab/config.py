@@ -67,6 +67,9 @@ class Config:
     age_max_sauvegarde_h: float = 2
     commande_exposition: tuple[str, ...] = ()
     actions: dict[str, Action] = field(default_factory=dict)
+    admin_actif: bool = False             # outil commande_admin (mode stdio seulement, validation à l'écran)
+    admin_machines: tuple[str, ...] = ()
+    admin_delai_validation_s: int = 180
 
     @property
     def issuer(self) -> str:
@@ -173,6 +176,12 @@ def depuis_dict(brut: dict) -> Config:
     if services not in machines or machines[services].acces == "aucun":
         raise ErreurConfig(f"services.machine = {services!r} : doit être une machine déclarée avec acces local ou ssh")
 
+    admin = brut.get("admin", {})
+    admin_machines = tuple(admin.get("machines", []))
+    for n in admin_machines:
+        if n not in machines or machines[n].acces == "aucun":
+            raise ErreurConfig(f"admin.machines : {n!r} doit être une machine déclarée avec acces local ou ssh")
+
     dossier = srv.get("dossier_donnees") or brut.get("dossier_donnees")
     return Config(
         machine_services=services,
@@ -192,4 +201,7 @@ def depuis_dict(brut: dict) -> Config:
         age_max_sauvegarde_h=float(restic.get("age_max_h", 2)),
         commande_exposition=_argv(tailscale.get("commande_statut", ["tailscale", "serve", "status"]), "tailscale.commande_statut"),
         actions=actions,
+        admin_actif=bool(admin.get("actif", False)),
+        admin_machines=admin_machines,
+        admin_delai_validation_s=max(15, min(int(admin.get("delai_validation_s", 180)), 900)),
     )

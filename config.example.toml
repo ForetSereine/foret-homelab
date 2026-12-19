@@ -59,6 +59,11 @@ age_max_h = 2
 [tailscale]
 commande_statut = ["sudo", "-n", "tailscale", "funnel", "status"]
 
+# ---------------------------------------------------------------- administration (désactivée par défaut)
+# commande_admin : commande libre, exécutée seulement après ton « Oui » dans une fenêtre sur le PC.
+# Demande aussi la règle deploy/sudoers-foret-admin sur chaque machine listée (voir README, Administration).
+# Garder cette section en fin de fichier si tu la décommentes (après les [[actions]] elle doit rester une table à part).
+
 # ---------------------------------------------------------------- actions prédéfinies
 [[actions]]
 nom = "remonter-nfs-restic"
@@ -68,3 +73,8 @@ commandes = [
   ["sudo", "-n", "mount", "/mnt/backup/aisidian-restic"],
   ["docker", "restart", "aisidian-backup-1"],
 ]
+
+# [admin]
+# actif = true
+# machines = ["dell-1", "dell-2"]
+# delai_validation_s = 180

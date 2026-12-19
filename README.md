@@ -13,21 +13,24 @@ Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de la
 | `sante_disques` | lecture | Résumé SMART (SAS et SATA) des disques déclarés |
 | `sauvegardes` | lecture | Derniers instantanés Restic d'AIsidian |
 | `exposition_tailscale` | lecture | Ce que Serve et Funnel publient sur dell-2 |
+| `inspecter` | lecture (mode local) | Disques (`lsblk`), montages et fstab, réseau, ports, services, système, OpenMediaVault, partages ; sans sudo |
 | `lister_actions` | lecture | Actions possibles, et historique des actions avec `historique=N` |
 | `reveiller` | action | Wake-on-LAN de **dell-1 et dell-2** |
 | `redemarrer_conteneur` | action | Seulement les conteneurs de la liste blanche |
 | `lancer_sauvegarde` | action | Commande Restic fixée dans la config |
 | `lancer_action` | action | Actions prédéfinies (ex. `remonter-nfs-restic`) |
+| `commande_admin` | admin, désactivé par défaut | Commande shell libre, exécutée **seulement après ton « Oui » dans une fenêtre sur le PC** (voir Administration) |
 
 Les sorties sont volontairement courtes (une ligne par machine, rien quand tout va bien) pour consommer peu de tokens : une seule connexion SSH par machine et par outil.
 
-Volontairement **absent** : extinction, commandes libres, suppression. Chaque action est journalisée dans `%LOCALAPPDATA%\foret-homelab\audit.log`.
+Hors `commande_admin`, volontairement **absent** : extinction, commandes libres, suppression. Chaque action est journalisée dans `%LOCALAPPDATA%\foret-homelab\audit.log`.
 
 ## Sécurité
 - Rien n'est publié : seul Claude Desktop sur ton PC lance le serveur (transport stdio).
 - Les commandes sont des listes fixes, jamais du shell libre ; les secrets reconnus (`password=`, `token:`, `Bearer`, adresses SimpleX) sont masqués dans les sorties.
 - Les commandes qui demandent `sudo` (SMART, montage NFS, état de Funnel) passent par `sudo -n` : il faut la règle `deploy/sudoers-foret`, limitée à ces 3 commandes exactes.
 - Le MCP utilise ta clé SSH : il peut donc techniquement faire ce que tu peux faire en SSH, mais le code ne lance que les commandes listées ici.
+- `commande_admin` n'existe qu'en mode stdio et seulement si `[admin] actif = true` : chaque commande ouvre une fenêtre sur ton écran (machine, utilisateur, raison, commande complète), bouton par défaut « Non », refus automatique au bout du délai. Jamais en mode HTTP public.
 
 ## Installation (PC fixe sous Windows)
 
@@ -64,7 +67,30 @@ Le script :
 Rouvre Claude : les outils `foret-homelab` apparaissent dans les conversations reliées au PC.
 
 ### Mettre à jour plus tard
-Relancer `installer.ps1` depuis la nouvelle version : la config est gardée.
+Relancer `installer.ps1` depuis la nouvelle version : la config est gardée. Sans re-télécharger le dossier, dans PowerShell sur le PC :
+```powershell
+& "$env:LOCALAPPDATA\foret-homelab\venv\Scripts\python.exe" -m pip install --upgrade https://github.com/ForetSereine/foret-homelab/archive/refs/heads/main.zip
+```
+puis redémarrer Claude Desktop.
+
+## Administration (commandes validées à l'écran)
+Pour les gros chantiers (installer OpenMediaVault, monter des disques…), Claude peut proposer des commandes libres que tu valides une par une.
+
+1. Sur chaque serveur concerné, en SSH (mot de passe sudo demandé une fois) :
+   ```sh
+   sudo visudo -cf deploy/sudoers-foret-admin && sudo install -m 0440 deploy/sudoers-foret-admin /etc/sudoers.d/foret-admin
+   ```
+   Cette règle donne `sudo` sans mot de passe à `foret`. Ça change peu de chose en pratique (`foret` est déjà dans le groupe `docker`, donc équivalent root), mais tu peux la retirer après le chantier : `sudo rm /etc/sudoers.d/foret-admin`.
+2. Ajoute à la fin de `config.toml` :
+   ```toml
+   [admin]
+   actif = true
+   machines = ["dell-1", "dell-2"]
+   # delai_validation_s = 180   # refus automatique au bout de ce délai (15 à 900 s)
+   ```
+3. Redémarre Claude Desktop. Chaque appel de `commande_admin` ouvre une fenêtre « foret-homelab : commande sur dell-2 » : **Oui** exécute, **Non** ou le délai refuse. Tout est dans `audit.log`, commande comprise.
+
+Pour une installation longue qui peut couper le réseau (script OpenMediaVault), la commande doit tourner en arrière-plan (`nohup … > /root/journal.log 2>&1 &`), puis être suivie en relisant le journal.
 
 ## Dépannage
 - **Test SSH « Permission denied » ou « Host key verification failed »** : te connecter une fois à la main, avec l'adresse IP exacte de la config (`ssh foret@192.168.0.230`), accepter l'empreinte, puis relancer `installer.ps1`.

@@ -13,21 +13,24 @@ A Python MCP server that lets Claude **read the state of a homelab and run safe 
 | `sante_disques` | read | SMART summary (SAS and SATA) of the declared disks |
 | `sauvegardes` | read | Latest Restic snapshots of the AIsidian vault |
 | `exposition_tailscale` | read | What Tailscale Serve / Funnel publishes on dell-2 |
+| `inspecter` | read (local mode) | Disks (`lsblk`), mounts and fstab, network, ports, services, system, OpenMediaVault, shares; no sudo |
 | `lister_actions` | read | Available actions, and action history with `historique=N` |
 | `reveiller` | action | Wake-on-LAN for **dell-1 and dell-2** |
 | `redemarrer_conteneur` | action | Allow-listed containers only |
 | `lancer_sauvegarde` | action | Restic backup command set in the config |
 | `lancer_action` | action | Predefined actions (e.g. `remonter-nfs-restic`) |
+| `commande_admin` | admin, off by default | Free-form shell command, run **only after you click "Yes" in a window on the PC** (see Administration) |
 
 Outputs are deliberately short (one line per machine, nothing when all is fine) to use few tokens, with a single SSH connection per machine and per tool. Tool names and outputs are in French.
 
-Deliberately **missing**: shutdown, free-form commands, deletion. Every action is logged in `%LOCALAPPDATA%\foret-homelab\audit.log`.
+Apart from `commande_admin`, deliberately **missing**: shutdown, free-form commands, deletion. Every action is logged in `%LOCALAPPDATA%\foret-homelab\audit.log`.
 
 ## Security
 - Nothing is published: only Claude Desktop on your PC starts the server (stdio transport).
 - Commands are fixed argument lists, never free shell; recognised secrets (`password=`, `token:`, `Bearer`, SimpleX addresses) are masked in outputs.
 - Commands that need `sudo` (SMART, NFS mount, Funnel status) use `sudo -n`: install the `deploy/sudoers-foret` rule, limited to those 3 exact commands.
 - The MCP uses your SSH key, so technically it could do anything you can do over SSH, but the code only runs the commands listed here.
+- `commande_admin` only exists in stdio mode and only with `[admin] actif = true`: every command opens a window on your screen (machine, user, reason, full command), default button "No", automatic refusal after the timeout. Never in public HTTP mode.
 
 ## Installation (Windows PC)
 
@@ -66,6 +69,25 @@ Reopen Claude: the `foret-homelab` tools appear in conversations linked to the P
 
 ### Updating
 Run `installer.ps1` from the new version: your config is kept.
+
+## Administration (commands approved on screen)
+For bigger jobs (installing OpenMediaVault, mounting disks…), Claude can propose free-form commands that you approve one by one.
+
+1. On each server, over SSH (sudo password asked once):
+   ```sh
+   sudo visudo -cf deploy/sudoers-foret-admin && sudo install -m 0440 deploy/sudoers-foret-admin /etc/sudoers.d/foret-admin
+   ```
+   This gives `foret` passwordless `sudo`. In practice it changes little (`foret` is already in the `docker` group, which is root-equivalent), and you can remove it afterwards: `sudo rm /etc/sudoers.d/foret-admin`.
+2. Append to `config.toml`:
+   ```toml
+   [admin]
+   actif = true
+   machines = ["dell-1", "dell-2"]
+   # delai_validation_s = 180
+   ```
+3. Restart Claude Desktop. Each `commande_admin` call opens a "foret-homelab : commande sur dell-2" window: **Yes** runs it, **No** or the timeout refuses. Everything, command included, goes to `audit.log`.
+
+For a long install that may drop the network (OpenMediaVault script), run the command in the background (`nohup … > /root/journal.log 2>&1 &`) and follow the log.
 
 ## Troubleshooting
 - **SSH test "Permission denied" or "Host key verification failed"**: log in once by hand with the exact IP from the config, accept the fingerprint, then rerun `installer.ps1`.
