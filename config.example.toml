@@ -59,6 +59,16 @@ age_max_h = 2
 [tailscale]
 commande_statut = ["sudo", "-n", "tailscale", "funnel", "status"]
 
+# ---------------------------------------------------------------- IA locale (désactivée par défaut)
+# demander_qwen : Claude fait lire un gros fichier par l'IA locale (Lemonade) et ne reçoit que la réponse.
+# Seuls les dossiers listés ici et le vault sont lisibles. Décommenter en fin de fichier.
+# [ia_locale]
+# actif = true
+# modele = "Qwen3-8B"              # nom ou partie du nom dans Lemonade
+# contexte_tokens = 16384          # même valeur que dans Lemonade
+# dossiers = ["~/Downloads"]
+# vault = "auto"                   # ou le chemin du vault, ou "" pour ne pas le donner
+
 # ---------------------------------------------------------------- administration (désactivée par défaut)
 # commande_admin : commande libre, exécutée seulement après ton « Oui » dans une fenêtre sur le PC.
 # Demande aussi la règle deploy/sudoers-foret-admin sur chaque machine listée (voir README, Administration).

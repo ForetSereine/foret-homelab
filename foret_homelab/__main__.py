@@ -79,6 +79,21 @@ def cmd_stdio(args) -> int:
     return 0
 
 
+def verifier_ia(ia) -> None:
+    from . import ia_locale
+
+    print("IA locale (demander_qwen) :")
+    for d in ia.dossiers:
+        print(f"  dossier {d} : {'OK' if Path(d).expanduser().is_dir() else 'introuvable'}")
+    if ia.vault:
+        vault = ia_locale.chemin_vault(ia)
+        print(f"  vault : {vault if vault and vault.is_dir() else 'introuvable'}")
+    try:
+        print(f"  modèle : {ia_locale.choisir_modele(ia)}")
+    except (ia_locale.ErreurIA, ia_locale.ContexteDepasse) as e:
+        print(f"  {e}")
+
+
 def cmd_verifier(args) -> int:
     import asyncio
     from . import executeur
@@ -89,6 +104,8 @@ def cmd_verifier(args) -> int:
     for m in cfg.machines.values():
         print(f"- {m.nom} : accès {m.acces}, MAC {'oui' if m.mac else 'non'}, {len(m.disques)} disque(s), RAID {'oui' if m.raid else 'non'}")
     print(f"Actions : {', '.join(cfg.actions) or 'aucune'}")
+    if cfg.ia_locale.actif:
+        verifier_ia(cfg.ia_locale)
     if not args.ssh:
         return 0
 

@@ -20,6 +20,7 @@ Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de la
 | `lancer_sauvegarde` | action | Commande Restic fixée dans la config |
 | `lancer_action` | action | Actions prédéfinies (ex. `remonter-nfs-restic`) |
 | `commande_admin` | admin, désactivé par défaut | Commande shell libre, exécutée **seulement après ton « Oui » dans une fenêtre sur le PC** (voir Administration) |
+| `demander_qwen` | lecture, désactivé par défaut | L'IA locale du PC lit un gros fichier (ou cherche dans un dossier) et Claude ne reçoit que la réponse (voir IA locale) |
 
 Les sorties sont volontairement courtes (une ligne par machine, rien quand tout va bien) pour consommer peu de tokens : une seule connexion SSH par machine et par outil.
 
@@ -92,6 +93,24 @@ Pour les gros chantiers (installer OpenMediaVault, monter des disques…), Claud
 
 Pour une installation longue qui peut couper le réseau (script OpenMediaVault), la commande doit tourner en arrière-plan (`nohup … > /root/journal.log 2>&1 &`), puis être suivie en relisant le journal.
 
+## IA locale (`demander_qwen`)
+Claude fait lire un gros journal ou des notes par un modèle local servi par Lemonade, et ne reçoit que la réponse : le texte ne consomme pas ses tokens.
+
+Ajoute à la fin de `config.toml`, puis redémarre Claude Desktop :
+```toml
+[ia_locale]
+actif = true
+modele = "Qwen3-8B"              # nom ou partie du nom dans Lemonade
+contexte_tokens = 16384          # même valeur que dans Lemonade
+dossiers = ["~/Downloads"]       # seuls dossiers lisibles, avec le vault
+vault = "auto"                   # vault Obsidian détecté ; "" pour ne pas le donner
+```
+- `fichier` : un chemin, ou `vault/…`. Un dossier **avec** `filtre` (regex) cherche dans le contenu des fichiers texte ; **sans** filtre, seuls les noms de fichiers sont lus.
+- Un texte trop long pour le contexte est lu par morceaux, puis synthétisé. Au-delà de 45 s, l'outil rend un numéro de tâche à rappeler.
+- Lecture seule, mode stdio seulement. Refusés : ce qui sort des dossiers autorisés (liens symboliques compris), les chemins réseau, les dossiers et fichiers cachés, les clés (`id_*`, `.pem`, `.kdbx`…).
+- L'adresse de l'IA doit être sur cette machine : le texte ne quitte pas le PC, **mais la réponse, elle, part chez Claude**. Ne liste pas de dossier dont même un résumé doit rester privé.
+- `foret-homelab verifier` teste les dossiers, le vault et le modèle.
+
 ## Dépannage
 - **Test SSH « Permission denied » ou « Host key verification failed »** : te connecter une fois à la main, avec l'adresse IP exacte de la config (`ssh foret@192.168.0.230`), accepter l'empreinte, puis relancer `installer.ps1`.
 - **Clé avec phrase secrète** : PowerShell **administrateur**, `Set-Service ssh-agent -StartupType Automatic`, puis `Start-Service ssh-agent`. Ensuite, en PowerShell normal : `ssh-add`.
@@ -120,4 +139,4 @@ Le code garde un mode `foret-homelab serve` (OAuth mot de passe + TOTP, publié 
 pip install -e '.[test]'
 python -m pytest -q tests
 ```
-7 tests : mode local stdio, une seule connexion SSH par outil, dell-2 éteint, flux OAuth complet du mode HTTP, outils, masquage des secrets, liste blanche, Wake-on-LAN. Les commandes système sont simulées par de faux `ssh`, `docker`, `smartctl`, `sudo` et `tailscale`.
+25 tests : mode local stdio, une seule connexion SSH par outil, dell-2 éteint, flux OAuth complet du mode HTTP, outils, masquage des secrets, liste blanche, Wake-on-LAN, validation des commandes admin, IA locale (Lemonade simulé). Les commandes système sont simulées par de faux `ssh`, `docker`, `smartctl`, `sudo` et `tailscale`.

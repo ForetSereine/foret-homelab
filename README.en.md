@@ -25,6 +25,8 @@ Outputs are deliberately short (one line per machine, nothing when all is fine) 
 
 Apart from `commande_admin`, deliberately **missing**: shutdown, free-form commands, deletion. Every action is logged in `%LOCALAPPDATA%\foret-homelab\audit.log`.
 
+`demander_qwen` (read, off by default): a local model on the PC reads a large file, or searches a folder, and Claude only gets the answer. Enable it with an `[ia_locale]` section (see `config.example.toml`). Only the listed folders and the Obsidian vault are readable, and the model must run on the same machine; its answer is still sent to Claude.
+
 ## Security
 - Nothing is published: only Claude Desktop on your PC starts the server (stdio transport).
 - Commands are fixed argument lists, never free shell; recognised secrets (`password=`, `token:`, `Bearer`, SimpleX addresses) are masked in outputs.
@@ -117,4 +119,4 @@ The code keeps a `foret-homelab serve` mode (OAuth with password + TOTP, publish
 pip install -e '.[test]'
 python -m pytest -q tests
 ```
-7 tests: local stdio mode, one SSH connection per tool, server powered off, full OAuth flow of the HTTP mode, tools, secret masking, allow-list, Wake-on-LAN. System commands are simulated with fake `ssh`, `docker`, `smartctl`, `sudo` and `tailscale`.
+25 tests: local stdio mode, one SSH connection per tool, server powered off, full OAuth flow of the HTTP mode, tools, secret masking, allow-list, Wake-on-LAN, admin command approval, local AI (simulated Lemonade). System commands are simulated with fake `ssh`, `docker`, `smartctl`, `sudo` and `tailscale`.

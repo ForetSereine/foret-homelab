@@ -8,6 +8,7 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 ACCES_VALIDES = {"local", "ssh", "aucun"}
 _MAC = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
@@ -42,6 +43,17 @@ class Action:
     delai_s: int = 120
 
 
+@dataclass(frozen=True)
+class IALocale:
+    """IA locale du PC (Lemonade), pour l'outil demander_qwen."""
+    actif: bool = False
+    url: str = "http://localhost:13305/api/v1"
+    modele: str = "Qwen3-8B"
+    contexte_tokens: int = 16384
+    dossiers: tuple[str, ...] = ()        # seuls dossiers lisibles
+    vault: str = ""                       # chemin du vault Obsidian, ou "auto"
+
+
 def dossier_par_defaut() -> Path:
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "foret-homelab"
@@ -70,6 +82,7 @@ class Config:
     admin_actif: bool = False             # outil commande_admin (mode stdio seulement, validation à l'écran)
     admin_machines: tuple[str, ...] = ()
     admin_delai_validation_s: int = 180
+    ia_locale: IALocale = IALocale()      # outil demander_qwen (mode stdio seulement)
 
     @property
     def issuer(self) -> str:
@@ -100,6 +113,27 @@ def _argv(valeur, contexte: str) -> tuple[str, ...]:
     if not isinstance(valeur, list) or not all(isinstance(x, str) and x for x in valeur):
         raise ErreurConfig(f"{contexte} doit être une liste de chaînes non vides (argv), pas une ligne de shell")
     return tuple(valeur)
+
+
+def _ia_locale(brut: dict) -> IALocale:
+    url = str(brut.get("url", IALocale.url)).rstrip("/")
+    adresse = urlparse(url)
+    if adresse.scheme != "http" or adresse.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ErreurConfig("ia_locale.url doit pointer sur cette machine (http://localhost:…)")
+    modele = str(brut.get("modele", IALocale.modele)).strip()
+    if not modele:
+        raise ErreurConfig("ia_locale.modele ne peut pas être vide")
+    contexte = int(brut.get("contexte_tokens", IALocale.contexte_tokens))
+    if contexte < 4096:
+        raise ErreurConfig("ia_locale.contexte_tokens : 4096 minimum")
+    return IALocale(
+        actif=bool(brut.get("actif", False)),
+        url=url,
+        modele=modele,
+        contexte_tokens=contexte,
+        dossiers=_argv(brut.get("dossiers"), "ia_locale.dossiers"),
+        vault=str(brut.get("vault", "")).strip(),
+    )
 
 
 def charger(chemin: str | Path) -> Config:
@@ -204,4 +238,5 @@ def depuis_dict(brut: dict) -> Config:
         admin_actif=bool(admin.get("actif", False)),
         admin_machines=admin_machines,
         admin_delai_validation_s=max(15, min(int(admin.get("delai_validation_s", 180)), 900)),
+        ia_locale=_ia_locale(brut.get("ia_locale", {})),
     )
