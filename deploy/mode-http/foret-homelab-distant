@@ -1,7 +1,7 @@
 #!/bin/sh
-# Commande forcée SSH pour dell-1 : /usr/local/bin/foret-homelab-distant
-# Dans ~foret/.ssh/authorized_keys de dell-1, devant la clé du service :
-#   command="/usr/local/bin/foret-homelab-distant",restrict ssh-ed25519 AAAA… foret-homelab@dell-2
+# Commande forcée SSH pour serveur-1 : /usr/local/bin/foret-homelab-distant
+# Dans ~<compte>/.ssh/authorized_keys de serveur-1, devant la clé du service :
+#   command="/usr/local/bin/foret-homelab-distant",restrict ssh-ed25519 AAAA… foret-homelab@serveur-2
 # Seules les commandes ci-dessous passent ; tout le reste est refusé et journalisé.
 
 set -eu

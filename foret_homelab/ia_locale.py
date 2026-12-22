@@ -41,7 +41,7 @@ SYSTEME = (
 
 
 class ErreurIA(RuntimeError):
-    """Problème à expliquer à Owen (fichier refusé, IA éteinte…)."""
+    """Problème à expliquer à l'utilisateur (fichier refusé, IA éteinte…)."""
 
 
 class ContexteDepasse(Exception):
@@ -63,7 +63,7 @@ def detecter_vault() -> Path | None:
         return None
     if not candidats:
         return None
-    # Le vault AIsidian a un dossier 00-Inbox ; sinon le vault ouvert, puis le plus récent.
+    # D'abord un vault avec un dossier 00-Inbox ; sinon le vault ouvert, puis le plus récent.
     meilleur = max(candidats, key=lambda v: ((Path(v["path"]) / "00-Inbox").is_dir(), bool(v.get("open")), v.get("ts") or 0))
     return Path(meilleur["path"])
 

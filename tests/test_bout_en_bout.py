@@ -37,7 +37,7 @@ def port_libre() -> int:
 
 @pytest.fixture(scope="module")
 def faux_sshd():
-    """Port TCP ouvert qui fait croire que dell-2 est allumé."""
+    """Port TCP ouvert qui fait croire que serveur-2 est allumé."""
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     s.listen(50)
@@ -45,11 +45,11 @@ def faux_sshd():
     s.close()
 
 
-def machines(port_dell2: int) -> list[dict]:
+def machines(port_services: int) -> list[dict]:
     return [
-        {"nom": "dell-2", "role": "services", "acces": "ssh", "hote": "127.0.0.1", "port_test": port_dell2,
+        {"nom": "serveur-2", "role": "services", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "127.0.0.1", "port_test": port_services,
          "disques": ["/dev/sda"], "mac": "aa:bb:cc:dd:ee:01", "broadcast": "127.0.0.1"},
-        {"nom": "dell-1", "role": "NAS", "acces": "ssh", "hote": "127.0.0.2", "port_test": port_libre(),
+        {"nom": "serveur-1", "role": "NAS", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "127.0.0.2", "port_test": port_libre(),
          "mac": "aa:bb:cc:dd:ee:ff", "broadcast": "127.0.0.1", "raid": True},
     ]
 
@@ -66,11 +66,11 @@ def serveur(tmp_path_factory, faux_sshd):
         "serveur": {"url_publique": base, "prefixe": "/homelab", "port": port, "dossier_donnees": str(dossier)},
         "auth": {"mot_de_passe_hash": hacher_mot_de_passe(MDP, n=2**10), "fichier_totp": str(dossier / "totp")},
         "machines": machines(faux_sshd),
-        "docker": {"conteneurs_redemarrables": ["aisidian-mcp-1"]},
-        "restic": {"commande_snapshots": ["docker", "exec", "aisidian-backup-1", "restic", "snapshots", "--json"],
+        "docker": {"conteneurs_redemarrables": ["app-mcp-1"]},
+        "restic": {"commande_snapshots": ["docker", "exec", "app-backup-1", "restic", "snapshots", "--json"],
                    "age_max_h": 1000000},
         "tailscale": {"commande_statut": ["tailscale", "funnel", "status"]},
-        "actions": [{"nom": "test-echo", "description": "test", "machine": "dell-2", "commandes": [["echo", "bonjour"]]}],
+        "actions": [{"nom": "test-echo", "description": "test", "machine": "serveur-2", "commandes": [["echo", "bonjour"]]}],
     })
     app, _ = creer_app(cfg)
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -176,21 +176,21 @@ def test_flux_complet(serveur):
                     res = await session.call_tool(outil, args)
                     return "\n".join(getattr(b, "text", "") for b in res.content)
 
-                logs = await appel("journaux_conteneur", nom="aisidian-mcp-1")
+                logs = await appel("journaux_conteneur", nom="app-mcp-1")
                 assert "supersecret123" not in logs and "[masqué]" in logs and "erreur NFS" in logs
                 assert "ping  (×3)" in logs
-                assert "Refusé" in await appel("redemarrer_conteneur", nom="planque-planque-1")
-                assert "redémarré" in await appel("redemarrer_conteneur", nom="aisidian-mcp-1")
-                assert "Paquet magique envoyé" in await appel("reveiller", nom_machine="dell-1")
-                assert "répond déjà" in await appel("reveiller", nom_machine="dell-2")
-                assert "ST600MM0069" in await appel("sante_disques", nom_machine="dell-2")
+                assert "Refusé" in await appel("redemarrer_conteneur", nom="web-web-1")
+                assert "redémarré" in await appel("redemarrer_conteneur", nom="app-mcp-1")
+                assert "Paquet magique envoyé" in await appel("reveiller", nom_machine="serveur-1")
+                assert "répond déjà" in await appel("reveiller", nom_machine="serveur-2")
+                assert "MODELE-TEST" in await appel("sante_disques", nom_machine="serveur-2")
                 assert "a1b2c3d4" in await appel("sauvegardes")
                 assert "[1/1] OK" in await appel("lancer_action", nom="test-echo")
                 assert "Action inconnue" in await appel("lancer_action", nom="rm-rf")
                 assert "/homelab" in await appel("exposition_tailscale")
                 etat = await appel("etat_homelab")
-                assert "dell-2 ✓" in etat and "dell-1 ✗ ne répond pas" in etat
-                assert "aisidian-backup-1 (Up 2 minutes (unhealthy))" in etat and "2 actifs, 1 terminés normalement" in etat
+                assert "serveur-2 ✓" in etat and "serveur-1 ✗ ne répond pas" in etat
+                assert "app-backup-1 (Up 2 minutes (unhealthy))" in etat and "2 actifs, 1 terminés normalement" in etat
                 assert "Sauvegarde : dernière il y a" in etat and "RAM" in etat
                 assert len(etat) < 900, f"tableau de bord trop long : {len(etat)} caractères"
                 journal = await appel("lister_actions", historique=10)
@@ -217,8 +217,8 @@ def test_config_refuse_ligne_de_shell():
         depuis_dict({
             "serveur": {"url_publique": "https://x.ts.net"},
             "auth": {"mot_de_passe_hash": "scrypt$1$1$1$a$b"},
-            "machines": [{"nom": "dell-2", "acces": "ssh", "hote": "10.0.0.2"}],
-            "actions": [{"nom": "x", "machine": "dell-2", "commandes": ["echo a; id"]}],
+            "machines": [{"nom": "serveur-2", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "10.0.0.2"}],
+            "actions": [{"nom": "x", "machine": "serveur-2", "commandes": ["echo a; id"]}],
         })
 
 
@@ -230,11 +230,12 @@ def test_mode_local_stdio(tmp_path, faux_sshd):
 dossier_donnees = "{tmp_path.as_posix()}"
 
 [services]
-machine = "dell-2"
+machine = "serveur-2"
 
 [[machines]]
-nom = "dell-2"
+nom = "serveur-2"
 acces = "ssh"
+ssh_utilisateur = "compte"
 hote = "127.0.0.1"
 port_test = {faux_sshd}
 mac = "aa:bb:cc:dd:ee:01"
@@ -242,8 +243,9 @@ broadcast = "127.0.0.1"
 disques = ["/dev/sda"]
 
 [[machines]]
-nom = "dell-1"
+nom = "serveur-1"
 acces = "ssh"
+ssh_utilisateur = "compte"
 hote = "127.0.0.2"
 port_test = {m[1]['port_test']}
 mac = "aa:bb:cc:dd:ee:ff"
@@ -251,10 +253,10 @@ broadcast = "127.0.0.1"
 raid = true
 
 [docker]
-conteneurs_redemarrables = ["aisidian-mcp-1"]
+conteneurs_redemarrables = ["app-mcp-1"]
 
 [restic]
-commande_snapshots = ["docker", "exec", "aisidian-backup-1", "restic", "snapshots", "--json"]
+commande_snapshots = ["docker", "exec", "app-backup-1", "restic", "snapshots", "--json"]
 age_max_h = 1000000
 """, encoding="utf-8")
 
@@ -268,18 +270,18 @@ age_max_h = 1000000
         async with stdio_client(params) as (lire, ecrire):
             async with ClientSession(lire, ecrire) as session:
                 init = await session.initialize()
-                assert "éteints la nuit" in (init.instructions or "")
+                assert "Machines : serveur-2, serveur-1" in (init.instructions or "")
 
                 async def appel(outil, **args):
                     res = await session.call_tool(outil, args)
                     return "\n".join(getattr(b, "text", "") for b in res.content)
 
-                assert "aisidian-backup-1" in await appel("etat_homelab")
+                assert "app-backup-1" in await appel("etat_homelab")
                 assert "a1b2c3d4" in await appel("sauvegardes")
-                assert "Paquet magique envoyé à dell-1" in await appel("reveiller", nom_machine="dell-1")
-                assert "répond déjà" in await appel("reveiller", nom_machine="dell-2")
-                assert "dell-1 ✗ ne répond pas" in await appel("etat_homelab")
-                assert "ST600MM0069" in await appel("sante_disques", nom_machine="dell-2")
+                assert "Paquet magique envoyé à serveur-1" in await appel("reveiller", nom_machine="serveur-1")
+                assert "répond déjà" in await appel("reveiller", nom_machine="serveur-2")
+                assert "serveur-1 ✗ ne répond pas" in await appel("etat_homelab")
+                assert "MODELE-TEST" in await appel("sante_disques", nom_machine="serveur-2")
                 assert "reveiller" in await appel("lister_actions", historique=5)
 
     asyncio.run(appels())
@@ -288,10 +290,10 @@ age_max_h = 1000000
 
 def test_services_eteint(tmp_path):
     os.environ["PATH"] = f"{ICI / 'faux_bin'}:{os.environ['PATH']}"
-    """dell-2 éteint : les outils Docker le disent au lieu de planter."""
+    """serveur-2 éteint : les outils Docker le disent au lieu de planter."""
     from foret_homelab.serveur import creer_serveur
     cfg = depuis_dict({"dossier_donnees": str(tmp_path),
-                       "machines": [{"nom": "dell-2", "acces": "ssh", "hote": "127.0.0.2", "port_test": port_libre()}]})
+                       "machines": [{"nom": "serveur-2", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "127.0.0.2", "port_test": port_libre()}]})
     mcp = creer_serveur(cfg)
 
     async def go():
@@ -301,7 +303,7 @@ def test_services_eteint(tmp_path):
 
 
 def test_une_seule_connexion_ssh_par_outil(tmp_path, faux_sshd):
-    """Les outils ne doivent pas multiplier les connexions (limite ufw/fail2ban sur dell-2)."""
+    """Les outils ne doivent pas multiplier les connexions (limite ufw/fail2ban sur serveur-2)."""
     os.environ["PATH"] = f"{ICI / 'faux_bin'}:{os.environ['PATH']}"
     journal = tmp_path / "ssh.log"
     os.environ["FAUX_SSH_LOG"] = str(journal)
@@ -311,7 +313,7 @@ def test_une_seule_connexion_ssh_par_outil(tmp_path, faux_sshd):
     mcp = creer_serveur(cfg)
 
     async def go():
-        for outil, args in (("journaux_conteneur", {"nom": "x"}), ("sauvegardes", {}), ("sante_disques", {"nom_machine": "dell-2"})):
+        for outil, args in (("journaux_conteneur", {"nom": "x"}), ("sauvegardes", {}), ("sante_disques", {"nom_machine": "serveur-2"})):
             avant = journal.read_text().count("\n") if journal.exists() else 0
             await mcp.call_tool(outil, args)
             apres = journal.read_text().count("\n")

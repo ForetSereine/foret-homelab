@@ -177,7 +177,7 @@ class FournisseurOAuth:
             redirect_uri=p.redirect_uri,
             redirect_uri_provided_explicitly=p.redirect_uri_provided_explicitly,
             resource=p.resource or self.ressource,
-            subject="owen",
+            subject="proprietaire",
         )
         return construct_redirect_uri(str(p.redirect_uri), code=code, state=p.state, iss=self.issuer)
 
@@ -217,7 +217,7 @@ class FournisseurOAuth:
         if not brut or brut["client_id"] != client.client_id or brut["expires_at"] < time.time():
             return None
         return RefreshToken(token=refresh_token, client_id=brut["client_id"], scopes=brut["scopes"],
-                            expires_at=brut["expires_at"], resource=brut.get("resource"), subject="owen")
+                            expires_at=brut["expires_at"], resource=brut.get("resource"), subject="proprietaire")
 
     async def exchange_refresh_token(self, client, refresh_token: RefreshToken, scopes: list[str]) -> OAuthToken:
         ancien = self.stockage.donnees["refresh"].pop(_empreinte(refresh_token.token), None)
@@ -234,7 +234,7 @@ class FournisseurOAuth:
             return None
         return AccessToken(token=token, client_id=brut["client_id"], scopes=brut["scopes"],
                            expires_at=brut["expires_at"], resource=brut.get("resource") or self.ressource,
-                           subject="owen")
+                           subject="proprietaire")
 
     async def revoke_token(self, token) -> None:
         e = _empreinte(token.token)

@@ -1,6 +1,6 @@
-"""Validation humaine sur le PC d'Owen avant toute commande d'administration.
+"""Validation humaine sur le PC de l'utilisateur avant toute commande d'administration.
 
-La fenêtre s'ouvre sur l'écran du PC qui fait tourner le MCP (mode stdio) : c'est Owen qui clique,
+La fenêtre s'ouvre sur l'écran du PC qui fait tourner le MCP (mode stdio) : c'est l'utilisateur qui clique,
 pas Claude. Bouton par défaut « Non », refus automatique au bout du délai, refus si aucune fenêtre
 ne peut s'afficher.
 """
@@ -52,7 +52,7 @@ async def _linux(titre: str, texte: str, delai_s: int) -> bool:
 
 
 async def demander(titre: str, texte: str, delai_s: int = DELAI_S) -> bool:
-    """True seulement si Owen a cliqué « Oui »."""
+    """True seulement si l'utilisateur a cliqué « Oui »."""
     async with _verrou:
         if sys.platform == "win32":
             return await asyncio.to_thread(_windows, titre, texte, delai_s)

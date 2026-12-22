@@ -48,7 +48,7 @@ if (-not (Test-Path $Config)) {
     # Sous Windows 11, le Bloc-notes rend la main tout de suite : -Wait ne suffit pas, on attend Entrée.
     Start-Process notepad.exe -ArgumentList "`"$Config`""
     Read-Host '   Appuie sur Entrée une fois le fichier enregistré'
-    Write-Host '   Attention à ne pas effacer le bloc de dell-2 en supprimant celui de la passerelle.' -ForegroundColor Yellow
+    Write-Host '   Attention à ne pas effacer le bloc de serveur-2 en supprimant celui de la passerelle.' -ForegroundColor Yellow
 } else {
     Write-Host "   Config existante gardée : $Config"
 }

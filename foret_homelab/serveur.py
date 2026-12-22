@@ -1,4 +1,4 @@
-"""Serveur MCP foret-homelab : état et actions sûres sur le homelab d'Owen."""
+"""Serveur MCP foret-homelab : état et actions sûres sur un homelab, par SSH."""
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ from .audit import Audit
 from .auth import PORTEE, FournisseurOAuth, lire_secret_totp
 from .config import Config
 
-INSTRUCTIONS = """Homelab d'Owen piloté par SSH depuis son PC : dell-1 (NAS OMV, RAID 5), dell-2 (Docker : AIsidian, Planque, SimpleX), passerelle Debian.
-- Commence par `etat_homelab` (tableau de bord complet en un appel). Les serveurs sont éteints la nuit : `reveiller` (2-3 min de démarrage).
+INSTRUCTIONS = """Homelab de l'utilisateur, piloté par SSH depuis son PC. Machines : {machines}.
+- Commence par `etat_homelab` (tableau de bord complet en un appel). Un serveur éteint se réveille avec `reveiller` (2-3 min de démarrage).
 - `inspecter` lit l'état système (disques, réseau, pare-feu, Samba, pannes, conteneurs…) et `journal_service` un journal systemd, sans rien modifier :
-  à utiliser avant de demander à Owen de valider une `commande_admin` pour une simple lecture.
-- Les actions changent l'état du homelab : dis à Owen ce que tu fais et pourquoi. Tout est journalisé.
-- `commande_admin` (si activée) : commande libre, exécutée seulement si Owen clique « Oui » dans une fenêtre sur son PC.
+  à utiliser avant de demander à l'utilisateur de valider une `commande_admin` pour une simple lecture.
+- Les actions changent l'état du homelab : dis à l'utilisateur ce que tu fais et pourquoi. Tout est journalisé.
+- `commande_admin` (si activée) : commande libre, exécutée seulement si l'utilisateur clique « Oui » dans une fenêtre sur son PC.
   Une étape claire par appel, avec une raison lisible ; jamais d'effacement de disque sans avoir vérifié avec `inspecter` de quel disque il s'agit.
 - Français. Jamais de secret recopié."""
 
@@ -72,10 +72,11 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
     audit = Audit(cfg.dossier_donnees / "audit.log")
     autoriser = autoriser or autorisation.demander
     ia = ia_locale.IA(cfg.ia_locale) if cfg.ia_locale.actif and not avec_auth else None
-    instructions = INSTRUCTIONS + (INSTRUCTIONS_IA if ia else "")
+    machines = ", ".join(f"{m.nom} ({m.role})" if m.role else m.nom for m in cfg.machines.values())
+    instructions = INSTRUCTIONS.replace("{machines}", machines) + (INSTRUCTIONS_IA if ia else "")
 
     if not avec_auth:
-        mcp = MCPServer(name="foret-homelab", title="Homelab ForetSereine", instructions=instructions, version=__version__)
+        mcp = MCPServer(name="foret-homelab", title="Homelab", instructions=instructions, version=__version__)
     elif fournisseur is None:
         fournisseur = FournisseurOAuth(
             issuer=cfg.issuer,
@@ -90,7 +91,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
     if avec_auth:
         mcp = MCPServer(
             name="foret-homelab",
-            title="Homelab ForetSereine",
+            title="Homelab",
             instructions=instructions,
             version=__version__,
             auth_server_provider=fournisseur,
@@ -121,7 +122,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
         return await executeur.port_ouvert(m.hote, m.port_test)
 
     async def services():
-        """Machine qui porte Docker, Restic et Tailscale (dell-2). Pas de test de port avant SSH :
+        """Machine qui porte Docker, Restic et Tailscale (services.machine). Pas de test de port avant SSH :
         chaque connexion compte si le serveur limite les connexions SSH (ufw limit, fail2ban)."""
         m = cfg.services
         if m.acces == "ssh":
@@ -142,7 +143,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
                 "soit il limite les connexions SSH répétées : réessayer dans 30 secondes.")
 
     def eteinte() -> str:
-        return f"{cfg.machine_services} ne répond pas (éteint ?). Propose à Owen de le réveiller avec `reveiller`."
+        return f"{cfg.machine_services} ne répond pas (éteint ?). Propose de le réveiller avec `reveiller`."
 
     # ------------------------------------------------------------------ lecture
 
@@ -174,7 +175,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=LECTURE)
     async def journaux_conteneur(nom: str, depuis: str = "1h", lignes: int = 60, filtre: str = "") -> str:
-        """Fin du journal d'un conteneur de dell-2. depuis : 30m, 2h, 24h. filtre : regex. Lignes répétées regroupées, secrets masqués."""
+        """Fin du journal d'un conteneur. depuis : 30m, 2h, 24h. filtre : regex. Lignes répétées regroupées, secrets masqués."""
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", nom):
             return "Nom de conteneur invalide."
         if not re.fullmatch(r"\d{1,4}[smhd]?", depuis):
@@ -211,7 +212,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=LECTURE)
     async def sauvegardes(nombre: int = 3) -> str:
-        """Derniers instantanés Restic d'AIsidian et âge du plus récent."""
+        """Derniers instantanés Restic et âge du plus récent."""
         if not cfg.commande_snapshots:
             return "restic.commande_snapshots non configurée."
         r = await sur_services(cfg.commande_snapshots, 60)
@@ -225,7 +226,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=LECTURE)
     async def exposition_tailscale() -> str:
-        """Ce que Tailscale Serve/Funnel publie sur dell-2."""
+        """Ce que Tailscale Serve/Funnel publie."""
         r = await sur_services(cfg.commande_exposition, 15)
         if isinstance(r, str):
             return r
@@ -291,7 +292,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=ACTION)
     async def reveiller(nom_machine: str) -> str:
-        """Wake-on-LAN d'une machine éteinte (dell-1, dell-2), ou « tous » pour réveiller toutes celles qui ont une MAC."""
+        """Wake-on-LAN d'une machine éteinte, ou « tous » pour réveiller toutes celles qui ont une MAC."""
         if nom_machine == "tous":
             noms = [m.nom for m in cfg.machines.values() if m.mac and m.acces != "local"]
             return "\n".join([await reveiller(n) for n in noms]) or "Aucune machine réveillable."
@@ -310,7 +311,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=ACTION)
     async def redemarrer_conteneur(nom: str) -> str:
-        """Redémarre un conteneur de dell-2 de la liste autorisée."""
+        """Redémarre un conteneur de la liste autorisée."""
         if nom not in cfg.conteneurs_redemarrables:
             res = f"Refusé : {nom} n'est pas redémarrable."
         else:
@@ -321,7 +322,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
 
     @mcp.tool(annotations=ACTION)
     async def lancer_sauvegarde() -> str:
-        """Lance une sauvegarde Restic d'AIsidian (commande de la config) ; vérifier ensuite avec `sauvegardes`."""
+        """Lance une sauvegarde Restic (commande de la config) ; vérifier ensuite avec `sauvegardes`."""
         if not cfg.commande_sauvegarde:
             return "restic.commande_sauvegarde non configurée."
         r = await sur_services(cfg.commande_sauvegarde, 900)
@@ -354,7 +355,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
         audit.ecrire("lancer_action", {"action": nom}, res, _client())
         return res
 
-    # ------------------------------------------------------------------ IA locale (PC d'Owen, mode local seulement)
+    # ------------------------------------------------------------------ IA locale (mode local seulement)
     if ia:
 
         @mcp.tool(annotations=LECTURE)
@@ -386,7 +387,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
         @mcp.tool(annotations=ADMIN)
         async def commande_admin(nom_machine: str, commande: str, raison: str, root: bool = True, delai_s: int = 300) -> str:
             """Commande shell libre sur une machine autorisée (bash -c, en root via sudo par défaut).
-            Une fenêtre s'ouvre sur le PC d'Owen : rien ne s'exécute sans son « Oui ». raison : une phrase claire sur ce que fait la commande.
+            Une fenêtre s'ouvre sur le PC de l'utilisateur : rien ne s'exécute sans son « Oui ». raison : une phrase claire sur ce que fait la commande.
             delai_s : durée max d'exécution (10 à 1800 s). Pour une installation longue qui coupe le réseau, lancer en arrière-plan (nohup … > journal &) puis relire le journal."""
             m = machine(nom_machine)
             if m.nom not in cfg.admin_machines:
@@ -406,7 +407,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
                      f"Oui = exécuter.  Non = refuser.  Refus automatique dans {cfg.admin_delai_validation_s} s.")
             details = {"machine": m.nom, "root": root, "raison": raison, "commande": commande}
             if not await autoriser(f"foret-homelab : commande sur {m.nom}", texte, cfg.admin_delai_validation_s):
-                res = "Refusé par Owen (ou délai de validation dépassé). Rien n'a été exécuté."
+                res = "Refusé par l'utilisateur (ou délai de validation dépassé). Rien n'a été exécuté."
                 audit.ecrire("commande_admin", details, res, _client())
                 return res
             argv = (["sudo", "-n", "bash", "-c", commande] if root else ["bash", "-c", commande])
@@ -414,7 +415,7 @@ def creer_serveur(cfg: Config, avec_auth: bool = False, fournisseur: Fournisseur
             if r.injoignable:
                 res = injoignable(m, r)
             elif root and r.code == 1 and "a password is required" in r.erreur:
-                res = (f"sudo demande un mot de passe sur {m.nom} : la règle deploy/sudoers-foret-admin n'est pas installée "
+                res = (f"sudo demande un mot de passe sur {m.nom} : la règle deploy/sudoers-admin n'est pas installée "
                        "(voir README, section Administration).")
             else:
                 res = r.texte()
@@ -459,7 +460,7 @@ def filtrer(lignes: list[str], filtre: str) -> list[str]:
 def indice_journal(texte: str) -> str:
     """journalctl prévient quand l'utilisateur ne voit que ses propres messages."""
     if "not seeing messages from other users" in texte or "insufficient permissions" in texte:
-        return "\n(journal incomplet : `sudo usermod -aG systemd-journal foret` une fois sur cette machine pour tout lire)"
+        return "\n(journal incomplet : `sudo usermod -aG systemd-journal <compte SSH>` une fois sur cette machine pour tout lire)"
     return ""
 
 

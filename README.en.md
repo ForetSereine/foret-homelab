@@ -2,7 +2,7 @@
 
 🇫🇷 [Version française](README.md)
 
-A Python MCP server that lets Claude **read the state of a homelab and run safe actions**. It runs **on a Windows desktop PC**, launched by Claude Desktop, and reaches the servers (here two Dell PowerEdge R340, `dell-1` and `dell-2`) **over SSH with your usual key**. Nothing is exposed to the Internet.
+A Python MCP server that lets Claude **read the state of a homelab and run safe actions**. It runs **on a Windows desktop PC**, launched by Claude Desktop, and reaches the servers (here two example machines, `serveur-1` and `serveur-2`) **over SSH with your usual key**. Nothing is exposed to the Internet.
 
 This repository also ships **foret-atelier**, a second MCP server for video editing (clips, music): see [Editing studio](#editing-studio-foret-atelier).
 
@@ -13,12 +13,12 @@ This repository also ships **foret-atelier**, a second MCP server for video edit
 | `etat_homelab` | read | One-call dashboard: machines, load, RAM, disks, RAID, unhealthy containers, age of the last backup |
 | `journaux_conteneur` | read | Tail of a container's logs (repeated lines grouped, secrets masked) |
 | `sante_disques` | read | SMART summary (SAS and SATA) of the declared disks |
-| `sauvegardes` | read | Latest Restic snapshots of the AIsidian vault |
-| `exposition_tailscale` | read | What Tailscale Serve / Funnel publishes on dell-2 |
+| `sauvegardes` | read | Latest Restic snapshots |
+| `exposition_tailscale` | read | What Tailscale Serve / Funnel publishes on serveur-2 |
 | `inspecter` | read (local mode) | Disks (`lsblk`), mounts and fstab, network, ports, services, system, failures, updates, containers (with RAM), firewall, Samba, OpenMediaVault, shares; no sudo |
 | `journal_service` | read (local mode) | Tail of a systemd service's journal (smbd, tailscaled, fail2ban…) |
 | `lister_actions` | read | Available actions, and action history with `historique=N` (one line each; `complet=true` adds the commands) |
-| `reveiller` | action | Wake-on-LAN for **dell-1 and dell-2** (`tous` for both) |
+| `reveiller` | action | Wake-on-LAN for **serveur-1 and serveur-2** (`tous` for both) |
 | `redemarrer_conteneur` | action | Allow-listed containers only |
 | `lancer_sauvegarde` | action | Restic backup command set in the config |
 | `lancer_action` | action | Predefined actions (e.g. `remonter-nfs-restic`) |
@@ -32,8 +32,8 @@ Apart from `commande_admin`, deliberately **missing**: shutdown, free-form comma
 
 ## Security
 - Nothing is published: only Claude Desktop on your PC starts the server (stdio transport).
-- Commands are fixed argument lists, never free shell; recognised secrets (`COUCHDB_PASSWORD=`, `"api_key": "…"`, `Bearer`, passwords in URLs, GitHub and Tailscale tokens, private keys, SimpleX addresses) are masked in outputs. This is a safety net, not a guarantee.
-- Commands that need `sudo` (SMART, NFS mount, Funnel status) use `sudo -n`: install the `deploy/sudoers-foret` rule, limited to those 3 exact commands.
+- Commands are fixed argument lists, never free shell; recognised secrets (`COUCHDB_PASSWORD=`, `"api_key": "…"`, `Bearer`, passwords in URLs, GitHub and Tailscale tokens, private keys, private messaging addresses) are masked in outputs. This is a safety net, not a guarantee.
+- Commands that need `sudo` (SMART, NFS mount, Funnel status) use `sudo -n`: install the `deploy/sudoers-homelab` rule, limited to those 3 exact commands.
 - The MCP uses your SSH key, so technically it could do anything you can do over SSH, but the code only runs the commands listed here.
 - `commande_admin` only exists in stdio mode and only with `[admin] actif = true`: every command opens a window on your screen (machine, user, reason, full command), default button "No", automatic refusal after the timeout. Never in public HTTP mode.
 
@@ -47,16 +47,17 @@ Apart from `commande_admin`, deliberately **missing**: shutdown, free-form comma
 ### 2. sudo rule (on each server)
 From **PowerShell on the PC**, in the extracted folder:
 ```powershell
-scp .\deploy\sudoers-foret foret@192.168.0.230:~/
-scp .\deploy\sudoers-foret foret@192.168.0.231:~/
+scp .\deploy\sudoers-homelab user@192.168.1.10:~/
+scp .\deploy\sudoers-homelab user@192.168.1.11:~/
 ```
 Then **over SSH on each server**:
 ```bash
-sudo visudo -cf ~/sudoers-foret
-sudo install -m 0440 ~/sudoers-foret /etc/sudoers.d/foret-homelab
-rm ~/sudoers-foret
+sed -i "s/UTILISATEUR/$USER/" ~/sudoers-homelab
+sudo visudo -cf ~/sudoers-homelab
+sudo install -m 0440 ~/sudoers-homelab /etc/sudoers.d/foret-homelab
+rm ~/sudoers-homelab
 ```
-(Replace `foret` and the IP addresses with your own user and servers.)
+(Replace `user` and the IP addresses with your own user and servers.)
 
 ### 3. Install and connect to Claude (PowerShell on the PC, no admin)
 ```powershell
@@ -80,17 +81,18 @@ For bigger jobs (installing OpenMediaVault, mounting disks…), Claude can propo
 
 1. On each server, over SSH (sudo password asked once):
    ```sh
-   sudo visudo -cf deploy/sudoers-foret-admin && sudo install -m 0440 deploy/sudoers-foret-admin /etc/sudoers.d/foret-admin
+   sed -i "s/UTILISATEUR/$USER/" deploy/sudoers-admin
+   sudo visudo -cf deploy/sudoers-admin && sudo install -m 0440 deploy/sudoers-admin /etc/sudoers.d/homelab-admin
    ```
-   This gives `foret` passwordless `sudo`. In practice it changes little (`foret` is already in the `docker` group, which is root-equivalent), and you can remove it afterwards: `sudo rm /etc/sudoers.d/foret-admin`.
+   This gives the SSH account passwordless `sudo`, making it root-equivalent: install it only for the duration of a job, then remove it: `sudo rm /etc/sudoers.d/homelab-admin`.
 2. Append to `config.toml`:
    ```toml
    [admin]
    actif = true
-   machines = ["dell-1", "dell-2"]
+   machines = ["serveur-1", "serveur-2"]
    # delai_validation_s = 180
    ```
-3. Restart Claude Desktop. Each `commande_admin` call opens a "foret-homelab : commande sur dell-2" window: **Yes** runs it, **No** or the timeout refuses. Everything, command included, goes to `audit.log`.
+3. Restart Claude Desktop. Each `commande_admin` call opens a "foret-homelab : commande sur serveur-2" window: **Yes** runs it, **No** or the timeout refuses. Everything, command included, goes to `audit.log`.
 
 For a long install that may drop the network (OpenMediaVault script), run the command in the background (`nohup … > /root/journal.log 2>&1 &`) and follow the log.
 
@@ -114,9 +116,9 @@ Settings live in `%LOCALAPPDATA%\foret-homelab\atelier.toml`. Only the declared 
 - **Passphrase-protected key**: in an **administrator** PowerShell, `Set-Service ssh-agent -StartupType Automatic` then `Start-Service ssh-agent`; then, in a normal PowerShell, `ssh-add`.
 - **`sudo: a password is required`** in a tool: the step 2 rule is missing on that server.
 - **`permission denied … docker.sock`**: the SSH user is not in the docker group (`sudo usermod -aG docker <user>`, then log in again).
-- **Wake-on-LAN does nothing**: check the MAC, that Wake-on-LAN is enabled in the BIOS or iDRAC, and keep a subnet broadcast such as `192.168.0.255` (with VMware or Tailscale adapters, Windows may send `255.255.255.255` out of the wrong card).
+- **Wake-on-LAN does nothing**: check the MAC, that Wake-on-LAN is enabled in the BIOS or iDRAC, and keep a subnet broadcast such as `192.168.1.255` (with VMware or Tailscale adapters, Windows may send `255.255.255.255` out of the wrong card).
 - **Tools missing in Claude**: Claude was still running during the change. `Stop-Process -Name claude -Force`, then reopen it. Logs: `%LOCALAPPDATA%\Claude\logs\mcp*.log`.
-- **Restic**: with the AIsidian stack, `docker exec aisidian-backup-1 restic snapshots --json` works, and `lancer_sauvegarde` can simply restart `aisidian-backup-1`, which backs up on every start.
+- **Restic**: if the backup container holds the repository and password in its environment, `docker exec app-backup-1 restic snapshots --json` works, and `lancer_sauvegarde` can simply restart `app-backup-1`, which backs up on every start.
 
 ## Adding an action
 In `config.toml`:
@@ -124,17 +126,17 @@ In `config.toml`:
 [[actions]]
 nom = "my-action"
 description = "What it does"
-machine = "dell-2"
-commandes = [["docker", "restart", "planque-planque-1"]]
+machine = "serveur-2"
+commandes = [["docker", "restart", "web-web-1"]]
 ```
 Then close and reopen Claude. If a command needs `sudo`, also add it, with its exact arguments, to `/etc/sudoers.d/foret-homelab` on that server.
 
 ## Option: public HTTP mode on a server
-The code keeps a `foret-homelab serve` mode (OAuth with password + TOTP, published on a `/homelab` path of Tailscale Funnel) to use the MCP from a phone or claude.ai without the PC. Files are in `deploy/mode-http-dell2/`. It is not installed by default.
+The code keeps a `foret-homelab serve` mode (OAuth with password + TOTP, published on a `/homelab` path of Tailscale Funnel) to use the MCP from a phone or claude.ai without the PC. Files are in `deploy/mode-http/`. It is not installed by default.
 
 ## Tests (development)
 ```bash
 pip install -e '.[test]'
 python -m pytest -q tests
 ```
-25 tests: local stdio mode, one SSH connection per tool, server powered off, full OAuth flow of the HTTP mode, tools, secret masking, allow-list, Wake-on-LAN, admin command approval, local AI (simulated Lemonade). System commands are simulated with fake `ssh`, `docker`, `smartctl`, `sudo` and `tailscale`.
+70 tests: local stdio mode, one SSH connection per tool, server powered off, full OAuth flow of the HTTP mode, tools, secret masking, allow-list, Wake-on-LAN, admin command approval, local AI (simulated Lemonade). System commands are simulated with fake `ssh`, `docker`, `smartctl`, `sudo` and `tailscale`.

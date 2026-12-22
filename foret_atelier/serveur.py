@@ -43,7 +43,7 @@ async def au_calme(fonction, *args):
 
 def creer_serveur(cfg: Atelier) -> MCPServer:
     audit = Audit(cfg.dossier_donnees / "atelier.log")
-    mcp = MCPServer(name="foret-atelier", title="Atelier ForetSereine", instructions=INSTRUCTIONS, version=__version__)
+    mcp = MCPServer(name="foret-atelier", title="Atelier de montage", instructions=INSTRUCTIONS, version=__version__)
 
     @mcp.tool(annotations=LECTURE)
     async def etat_atelier() -> str:

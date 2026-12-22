@@ -66,7 +66,7 @@ def cfg(tmp_path, lemonade):
     (tmp_path / "secret.txt").write_text("ERREUR secrete", encoding="utf-8")
     return depuis_dict({
         "dossier_donnees": str(tmp_path / "donnees"),
-        "machines": [{"nom": "dell-2", "acces": "ssh", "hote": "127.0.0.1"}],
+        "machines": [{"nom": "serveur-2", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "127.0.0.1"}],
         "ia_locale": {"actif": True, "url": f"http://127.0.0.1:{lemonade.server_port}/api/v1",
                       "dossiers": [str(permis)], "vault": str(vault)},
     })
@@ -93,9 +93,9 @@ def test_absent_sans_config_et_en_mode_http(tmp_path, cfg):
 
 
 def test_ia_distante_refusee():
-    for url in ("http://192.168.0.231:13305/api/v1", "https://exemple.com/v1", "http://localhost.exemple.com/v1"):
+    for url in ("http://192.168.1.11:13305/api/v1", "https://exemple.com/v1", "http://localhost.exemple.com/v1"):
         with pytest.raises(ErreurConfig):
-            depuis_dict({"machines": [{"nom": "dell-2", "acces": "ssh", "hote": "x"}], "ia_locale": {"url": url}})
+            depuis_dict({"machines": [{"nom": "serveur-2", "acces": "ssh", "ssh_utilisateur": "compte", "hote": "x"}], "ia_locale": {"url": url}})
 
 
 def test_petit_fichier(tmp_path, cfg, lemonade):

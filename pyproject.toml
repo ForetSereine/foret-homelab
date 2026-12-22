@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "foret-homelab"
 dynamic = ["version"]
-description = "Serveurs MCP ForetSereine pour Claude : homelab (dell-1, dell-2) et atelier de montage (clips, musique)"
+description = "Serveurs MCP pour Claude : homelab et atelier de montage (clips, musique)"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",

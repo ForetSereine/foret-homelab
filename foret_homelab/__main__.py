@@ -40,7 +40,7 @@ def cmd_init(args) -> int:
     with os.fdopen(fd, "w") as f:
         f.write(secret + "\n")
 
-    uri = pyotp.TOTP(secret).provisioning_uri(name="owen", issuer_name="foret-homelab")
+    uri = pyotp.TOTP(secret).provisioning_uri(name="proprietaire", issuer_name="foret-homelab")
     print("\n1. Ajoute ce compte dans ton application d'authentification :")
     try:
         import qrcode  # facultatif
@@ -130,7 +130,7 @@ def cmd_verifier(args) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="foret-homelab", description="Serveur MCP du homelab ForetSereine")
+    p = argparse.ArgumentParser(prog="foret-homelab", description="Serveur MCP pour homelab")
     sous = p.add_subparsers(dest="commande", required=True)
 
     i = sous.add_parser("init", help="crée le hash du mot de passe et le secret TOTP")

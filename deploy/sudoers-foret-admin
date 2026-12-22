@@ -1,5 +1,0 @@
-# /etc/sudoers.d/foret-admin, pour l'outil commande_admin de foret-homelab (chantiers d'administration).
-# Chaque commande est validée à l'écran du PC avant exécution ; cette règle évite seulement que sudo demande un mot de passe.
-# Installation : sudo visudo -cf sudoers-foret-admin && sudo install -m 0440 sudoers-foret-admin /etc/sudoers.d/foret-admin
-# Retrait après le chantier : sudo rm /etc/sudoers.d/foret-admin
-foret ALL=(root) NOPASSWD: ALL

@@ -1,9 +1,9 @@
 #!/bin/sh
 case "$1" in
-  ps) echo "aisidian-mcp-1|Up 3 hours (healthy)"
-      echo "aisidian-backup-1|Up 2 minutes (unhealthy)"
-      echo "aisidian-couchdb-init-1|Exited (0) 2 days ago"
-      echo "planque-planque-1|Up 3 hours" ;;
+  ps) echo "app-mcp-1|Up 3 hours (healthy)"
+      echo "app-backup-1|Up 2 minutes (unhealthy)"
+      echo "app-couchdb-init-1|Exited (0) 2 days ago"
+      echo "web-web-1|Up 3 hours" ;;
   logs) echo "démarrage OK"; echo "password=supersecret123 token: abcdefghijkl"; echo "ping"; echo "ping"; echo "ping"; echo "erreur NFS" >&2 ;;
   restart) echo "$2" ;;
   exec) cat <<'J'

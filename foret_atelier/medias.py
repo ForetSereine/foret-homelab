@@ -128,7 +128,7 @@ async def sonder(cfg: Atelier, p: Path) -> dict:
 
 
 def conseil_vitesse(ips: float, sequence: float) -> str:
-    """Vitesse qui garde une image source par image de séquence (règle vérifiée le 18 décembre 2026 : 240 i/s → 25 %)."""
+    """Vitesse qui garde une image source par image de séquence (240 i/s en 60 i/s → 25 %)."""
     if ips < sequence * 1.5:
         return "100 %"
     return f"{sequence / ips * 100:.4g} % (ralenti fluide, une image source par image)"

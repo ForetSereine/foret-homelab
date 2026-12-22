@@ -21,7 +21,7 @@ _MOTIFS_SECRETS = [
                 r"[\"']?\s*[=:]\s*)(?!\[masqué\]|bearer \[)(\"[^\"]*\"|'[^']*'|[^\s,;}]+)"), r"\1[masqué]"),
     (re.compile(r"\b([a-z][a-z0-9+.-]*://[^\s/:@]+):[^\s/@]+@", re.I), r"\1:[masqué]@"),  # https://compte:motdepasse@hôte
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|tskey-[\w-]{10,}|sk-[\w-]{20,})"), "[jeton masqué]"),
-    (re.compile(r"(?:smp|xftp)://[^\s\"']+"), "[adresse masquée]"),  # adresses SimpleX
+    (re.compile(r"(?:smp|xftp)://[^\s\"']+"), "[adresse masquée]"),  # serveurs de messagerie privée
 ]
 
 

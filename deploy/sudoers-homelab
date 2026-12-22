@@ -1,0 +1,11 @@
+# /etc/sudoers.d/foret-homelab : remplacer UTILISATEUR par le compte SSH (sed ci-dessous).
+# Le MCP lance ces commandes par SSH avec `sudo -n` : sans cette règle, sudo demanderait un mot de passe et l'outil échouerait.
+# Installation (sur chaque serveur) :
+#   sed -i "s/UTILISATEUR/$USER/" sudoers-homelab
+#   sudo visudo -cf sudoers-homelab && sudo install -m 0440 sudoers-homelab /etc/sudoers.d/foret-homelab
+#
+# serveur-1 et serveur-2 : lecture SMART des disques
+UTILISATEUR ALL=(root) NOPASSWD: /usr/sbin/smartctl -H -A -i -j /dev/sd[a-z]
+# serveur-2 seulement (inoffensif sur serveur-1) : remonter le partage NFS de Restic, lire l'état de Funnel
+UTILISATEUR ALL=(root) NOPASSWD: /usr/bin/mount /mnt/backup/restic
+UTILISATEUR ALL=(root) NOPASSWD: /usr/bin/tailscale funnel status

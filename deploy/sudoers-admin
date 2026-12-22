@@ -1,0 +1,5 @@
+# /etc/sudoers.d/homelab-admin, pour l'outil commande_admin de foret-homelab (chantiers d'administration).
+# Chaque commande est validée à l'écran du PC avant exécution ; cette règle évite seulement que sudo demande un mot de passe.
+# Installation : sed -i "s/UTILISATEUR/$USER/" sudoers-admin && sudo visudo -cf sudoers-admin && sudo install -m 0440 sudoers-admin /etc/sudoers.d/homelab-admin
+# Retrait après le chantier : sudo rm /etc/sudoers.d/homelab-admin
+UTILISATEUR ALL=(root) NOPASSWD: ALL

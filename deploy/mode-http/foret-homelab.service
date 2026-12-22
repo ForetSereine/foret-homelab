@@ -13,8 +13,8 @@ StateDirectory=foret-homelab
 StateDirectoryMode=0700
 UMask=0077
 # Pas de ProtectSystem, ProtectHome ni PrivateTmp : ils placent le service dans un espace de montage
-# privé, et `sudo mount /mnt/backup/aisidian-restic` (action remonter-nfs-restic) ne monterait alors
-# le partage que pour le service, pas pour dell-2. La sécurité repose sur sudoers et la liste blanche.
+# privé, et `sudo mount /mnt/backup/restic` (action remonter-nfs-restic) ne monterait alors
+# le partage que pour le service, pas pour serveur-2. La sécurité repose sur sudoers et la liste blanche.
 
 [Install]
 WantedBy=multi-user.target

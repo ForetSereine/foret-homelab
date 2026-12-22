@@ -25,7 +25,7 @@ class Machine:
     role: str = ""
     hote: str = ""
     acces: str = "aucun"  # local | ssh | aucun
-    ssh_utilisateur: str = "foret"
+    ssh_utilisateur: str = ""
     ssh_port: int = 22
     mac: str = ""
     broadcast: str = "255.255.255.255"
@@ -63,7 +63,7 @@ def dossier_par_defaut() -> Path:
 @dataclass(frozen=True)
 class Config:
     machines: dict[str, Machine]
-    machine_services: str                 # machine qui porte Docker, Restic et Tailscale (dell-2)
+    machine_services: str                 # machine qui porte Docker, Restic et Tailscale
     dossier_donnees: Path
     url_publique: str = ""                # mode HTTP seulement
     prefixe: str = "/homelab"
@@ -102,7 +102,7 @@ class Config:
         if not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
             raise ErreurConfig("mode HTTP : serveur.url_publique doit commencer par https://")
         if self.prefixe == "/":
-            raise ErreurConfig("mode HTTP : serveur.prefixe ne peut pas être vide (la racine du 443 est à AIsidian)")
+            raise ErreurConfig("mode HTTP : serveur.prefixe ne peut pas être vide (la racine du 443 reste libre pour un autre service)")
         if not self.mot_de_passe_hash.startswith("scrypt$"):
             raise ErreurConfig("mode HTTP : auth.mot_de_passe_hash manquant, lance `foret-homelab init`")
 
@@ -167,6 +167,8 @@ def depuis_dict(brut: dict) -> Config:
             mac = ""  # 00:00:00:00:00:00 = pas encore renseignée
         if acces == "ssh" and not m.get("hote"):
             raise ErreurConfig(f"{nom} : un accès ssh demande un hote")
+        if acces == "ssh" and not m.get("ssh_utilisateur"):
+            raise ErreurConfig(f"{nom} : ajouter ssh_utilisateur = \"…\" (compte SSH sur cette machine)")
         disques = tuple(m.get("disques", []))
         for d in disques:
             if not re.fullmatch(r"/dev/[A-Za-z0-9/_-]+", d):
@@ -176,7 +178,7 @@ def depuis_dict(brut: dict) -> Config:
             role=m.get("role", ""),
             hote=m.get("hote", ""),
             acces=acces,
-            ssh_utilisateur=m.get("ssh_utilisateur", "foret"),
+            ssh_utilisateur=m.get("ssh_utilisateur", ""),
             ssh_port=int(m.get("ssh_port", 22)),
             mac=mac,
             broadcast=m.get("broadcast", "255.255.255.255"),
@@ -206,7 +208,8 @@ def depuis_dict(brut: dict) -> Config:
     services = brut.get("services", {}).get("machine")
     if services is None:
         locales = [m.nom for m in machines.values() if m.acces == "local"]
-        services = locales[0] if locales else "dell-2"
+        distantes = [m.nom for m in sorted(machines.values(), key=lambda m: m.raid) if m.acces == "ssh"]  # le NAS en dernier
+        services = (locales + distantes + [""])[0]
     if services not in machines or machines[services].acces == "aucun":
         raise ErreurConfig(f"services.machine = {services!r} : doit être une machine déclarée avec acces local ou ssh")
 

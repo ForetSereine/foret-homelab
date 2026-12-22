@@ -1,2 +1,2 @@
 #!/bin/sh
-echo '{"scsi_model_name":"ST600MM0069","smart_status":{"passed":true},"temperature":{"current":31},"power_on_time":{"hours":64500},"scsi_grown_defect_list":0,"scsi_error_counter_log":{"read":{"total_uncorrected_errors":0},"write":{"total_uncorrected_errors":0}}}'
+echo '{"scsi_model_name":"MODELE-TEST","smart_status":{"passed":true},"temperature":{"current":31},"power_on_time":{"hours":12345},"scsi_grown_defect_list":0,"scsi_error_counter_log":{"read":{"total_uncorrected_errors":0},"write":{"total_uncorrected_errors":0}}}'

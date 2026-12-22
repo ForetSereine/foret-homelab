@@ -1,3 +1,3 @@
-"""foret-homelab : serveur MCP pour piloter le homelab ForetSereine depuis Claude."""
+"""foret-homelab : serveur MCP pour piloter un homelab depuis Claude."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"

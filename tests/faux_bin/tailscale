@@ -1,2 +1,2 @@
 #!/bin/sh
-echo "https://dell-2.exemple.ts.net (Funnel on)"; echo "|-- / proxy http://127.0.0.1:8080"; echo "|-- /homelab proxy http://127.0.0.1:8091/homelab"
+echo "https://serveur-2.exemple.ts.net (Funnel on)"; echo "|-- / proxy http://127.0.0.1:8080"; echo "|-- /homelab proxy http://127.0.0.1:8091/homelab"
