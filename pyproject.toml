@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "foret-homelab"
-version = "0.5.0"
-description = "Serveur MCP pour piloter le homelab ForetSereine (dell-1, dell-2) depuis Claude"
+dynamic = ["version"]
+description = "Serveurs MCP ForetSereine pour Claude : homelab (dell-1, dell-2) et atelier de montage (clips, musique)"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",
@@ -14,11 +14,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+atelier = ["numpy>=1.26"]
 qr = ["qrcode>=7.4"]
-test = ["pytest>=8", "httpx>=0.27"]
+test = ["pytest>=8", "httpx>=0.27", "numpy>=1.26"]
 
 [project.scripts]
 foret-homelab = "foret_homelab.__main__:main"
+foret-atelier = "foret_atelier.__main__:main"
 
 [tool.setuptools]
-packages = ["foret_homelab"]
+packages = ["foret_homelab", "foret_atelier"]
+
+[tool.setuptools.dynamic]
+version = {attr = "foret_homelab.__version__"}

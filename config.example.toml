@@ -51,9 +51,9 @@ conteneurs_redemarrables = [
 
 # ---------------------------------------------------------------- Restic (AIsidian, sur dell-2)
 [restic]
-# À vérifier : suppose que le conteneur de sauvegarde a le dépôt et le mot de passe dans son environnement.
+# Vérifié le 12 décembre 2026 : le conteneur a le dépôt et le mot de passe dans son environnement.
 commande_snapshots = ["docker", "exec", "aisidian-backup-1", "restic", "snapshots", "--json"]
-# commande_sauvegarde = ["docker", "exec", "aisidian-backup-1", "…"]   # à compléter avec la commande réelle de la stack AIsidian
+commande_sauvegarde = ["docker", "restart", "aisidian-backup-1"]   # ce conteneur sauvegarde à chaque démarrage
 age_max_h = 2
 
 [tailscale]

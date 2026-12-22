@@ -4,6 +4,8 @@
 
 A Python MCP server that lets Claude **read the state of a homelab and run safe actions**. It runs **on a Windows desktop PC**, launched by Claude Desktop, and reaches the servers (here two Dell PowerEdge R340, `dell-1` and `dell-2`) **over SSH with your usual key**. Nothing is exposed to the Internet.
 
+This repository also ships **foret-atelier**, a second MCP server for video editing (clips, music): see [Editing studio](#editing-studio-foret-atelier).
+
 ## Tools
 
 | Tool | Type | Purpose |
@@ -13,9 +15,10 @@ A Python MCP server that lets Claude **read the state of a homelab and run safe 
 | `sante_disques` | read | SMART summary (SAS and SATA) of the declared disks |
 | `sauvegardes` | read | Latest Restic snapshots of the AIsidian vault |
 | `exposition_tailscale` | read | What Tailscale Serve / Funnel publishes on dell-2 |
-| `inspecter` | read (local mode) | Disks (`lsblk`), mounts and fstab, network, ports, services, system, OpenMediaVault, shares; no sudo |
-| `lister_actions` | read | Available actions, and action history with `historique=N` |
-| `reveiller` | action | Wake-on-LAN for **dell-1 and dell-2** |
+| `inspecter` | read (local mode) | Disks (`lsblk`), mounts and fstab, network, ports, services, system, failures, updates, containers (with RAM), firewall, Samba, OpenMediaVault, shares; no sudo |
+| `journal_service` | read (local mode) | Tail of a systemd service's journal (smbd, tailscaled, fail2ban…) |
+| `lister_actions` | read | Available actions, and action history with `historique=N` (one line each; `complet=true` adds the commands) |
+| `reveiller` | action | Wake-on-LAN for **dell-1 and dell-2** (`tous` for both) |
 | `redemarrer_conteneur` | action | Allow-listed containers only |
 | `lancer_sauvegarde` | action | Restic backup command set in the config |
 | `lancer_action` | action | Predefined actions (e.g. `remonter-nfs-restic`) |
@@ -25,11 +28,11 @@ Outputs are deliberately short (one line per machine, nothing when all is fine) 
 
 Apart from `commande_admin`, deliberately **missing**: shutdown, free-form commands, deletion. Every action is logged in `%LOCALAPPDATA%\foret-homelab\audit.log`.
 
-`demander_qwen` (read, off by default): a local model on the PC reads a large file, or searches a folder, and Claude only gets the answer. Enable it with an `[ia_locale]` section (see `config.example.toml`). Only the listed folders and the Obsidian vault are readable, and the model must run on the same machine; its answer is still sent to Claude.
+`demander_qwen` (read, off by default): a local model on the PC reads a large file, or searches a folder, and Claude only gets the answer. Enable it with an `[ia_locale]` section (see `config.example.toml`). Only the listed folders and the Obsidian vault are readable, and the model must run on the same machine; its answer is still sent to Claude. `brut=true` with a `filtre` returns the matching lines as they are, without the model.
 
 ## Security
 - Nothing is published: only Claude Desktop on your PC starts the server (stdio transport).
-- Commands are fixed argument lists, never free shell; recognised secrets (`password=`, `token:`, `Bearer`, SimpleX addresses) are masked in outputs.
+- Commands are fixed argument lists, never free shell; recognised secrets (`COUCHDB_PASSWORD=`, `"api_key": "…"`, `Bearer`, passwords in URLs, GitHub and Tailscale tokens, private keys, SimpleX addresses) are masked in outputs. This is a safety net, not a guarantee.
 - Commands that need `sudo` (SMART, NFS mount, Funnel status) use `sudo -n`: install the `deploy/sudoers-foret` rule, limited to those 3 exact commands.
 - The MCP uses your SSH key, so technically it could do anything you can do over SSH, but the code only runs the commands listed here.
 - `commande_admin` only exists in stdio mode and only with `[admin] actif = true`: every command opens a window on your screen (machine, user, reason, full command), default button "No", automatic refusal after the timeout. Never in public HTTP mode.
@@ -61,16 +64,16 @@ cd $HOME\Downloads\foret-homelab
 powershell -ExecutionPolicy Bypass -File .\installer.ps1
 ```
 The script:
-1. checks Python;
-2. installs the MCP into `%LOCALAPPDATA%\foret-homelab\venv`;
-3. creates `config.toml` and opens it in Notepad: fill in the MAC addresses (and the gateway IP, or delete its block), save, close, then press Enter;
-4. tests SSH to each running server;
-5. closes Claude if it is running (asks first), backs up its config and adds `foret-homelab` to it (Microsoft Store version: `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`).
+1. checks Python and closes Claude if it is running (asks first);
+2. installs both MCP servers into `%LOCALAPPDATA%\foret-homelab\venv` (`-SansAtelier` for the homelab only);
+3. creates `atelier.toml`, then `config.toml` and opens it in Notepad: fill in the MAC addresses (and the gateway IP, or delete its block), save, close, then press Enter;
+4. tests the studio, then SSH to each running server;
+5. backs up Claude's config and adds `foret-homelab` and `foret-atelier` to it (Microsoft Store version: `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`).
 
-Reopen Claude: the `foret-homelab` tools appear in conversations linked to the PC.
+Reopen Claude: the tools appear in conversations linked to the PC.
 
 ### Updating
-Run `installer.ps1` from the new version: your config is kept.
+Run `installer.ps1` from the new version: your configs are kept, and Claude is closed before installing (otherwise pip fails with `WinError 32`).
 
 ## Administration (commands approved on screen)
 For bigger jobs (installing OpenMediaVault, mounting disks…), Claude can propose free-form commands that you approve one by one.
@@ -90,6 +93,21 @@ For bigger jobs (installing OpenMediaVault, mounting disks…), Claude can propo
 3. Restart Claude Desktop. Each `commande_admin` call opens a "foret-homelab : commande sur dell-2" window: **Yes** runs it, **No** or the timeout refuses. Everything, command included, goes to `audit.log`.
 
 For a long install that may drop the network (OpenMediaVault script), run the command in the background (`nohup … > /root/journal.log 2>&1 &`) and follow the log.
+
+## Editing studio (`foret-atelier`)
+What Claude lacks when editing with the MCP servers built into FilmCraft and EffectCraft ([artcraft-claude-mcp](https://github.com/ForetSereine/artcraft-claude-mcp)): finding the right clips, seeing them, and measuring the music.
+
+| Tool | Type | Purpose |
+| --- | --- | --- |
+| `etat_atelier` | read | Drives, FilmCraft and EffectCraft ports, ffmpeg, free space, power plan, automatic sorter |
+| `chercher_clips` | read | Clip or music library, with ready-to-import paths |
+| `infos_medias` | read | Duration, size, frame rate, codec, and suggested speed in the sequence (240 fps → 25 % at 60 fps) |
+| `planche` | read | Contact sheet of a clip: one image, 1 to 20 thumbnails, with their timestamps |
+| `plans` | read | Splits a scene pack into shots |
+| `analyser_musique` | read | Tempo, first beat, drops, silences, bass-less passages, energy, beat list for markers |
+| `ranger_clips` | action | Moves clips inside the library; never overwrites or deletes, dry run by default |
+
+Settings live in `%LOCALAPPDATA%\foret-homelab\atelier.toml`. Only the declared folders are read, and `ranger_clips` cannot leave the `clips` folder. ffmpeg is required (`winget install Gyan.FFmpeg`).
 
 ## Troubleshooting
 - **SSH test "Permission denied" or "Host key verification failed"**: log in once by hand with the exact IP from the config, accept the fingerprint, then rerun `installer.ps1`.

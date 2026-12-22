@@ -11,18 +11,24 @@ from .config import Machine
 
 TAILLE_MAX = 8_000
 
+# (motif, remplacement), appliqués dans l'ordre.
 _MOTIFS_SECRETS = [
-    re.compile(r"(?i)\b(password|passwd|mot_de_passe|pwd|token|secret|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"),
-    re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"smp://[^\s\"']+|xftp://[^\s\"']+"),  # adresses SimpleX
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[clé privée masquée]"),
+    (re.compile(r"(?i)(authorization[\"']?\s*[=:]\s*[\"']?)[^\"'\r\n]+"), r"\1[masqué]"),
+    (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [masqué]"),
+    # Nom qui CONTIENT un mot sensible : COUCHDB_PASSWORD=…, "api_key": "…", --db-password=…
+    (re.compile(r"(?i)([\w-]*(?:password|passwd|passphrase|mot_de_passe|pwd|token|secret|api[_-]?key|private[_-]?key)[\w-]*"
+                r"[\"']?\s*[=:]\s*)(?!\[masqué\]|bearer \[)(\"[^\"]*\"|'[^']*'|[^\s,;}]+)"), r"\1[masqué]"),
+    (re.compile(r"\b([a-z][a-z0-9+.-]*://[^\s/:@]+):[^\s/@]+@", re.I), r"\1:[masqué]@"),  # https://compte:motdepasse@hôte
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|tskey-[\w-]{10,}|sk-[\w-]{20,})"), "[jeton masqué]"),
+    (re.compile(r"(?:smp|xftp)://[^\s\"']+"), "[adresse masquée]"),  # adresses SimpleX
 ]
 
 
 def masquer(texte: str) -> str:
     """Masque ce qui ressemble à un secret avant de le renvoyer à Claude."""
-    texte = _MOTIFS_SECRETS[0].sub(lambda m: f"{m.group(1)}{m.group(2)}[masqué]", texte)
-    texte = _MOTIFS_SECRETS[1].sub(lambda m: f"{m.group(1)} [masqué]", texte)
-    texte = _MOTIFS_SECRETS[2].sub("[adresse masquée]", texte)
+    for motif, remplacement in _MOTIFS_SECRETS:
+        texte = motif.sub(remplacement, texte)
     return texte
 
 
@@ -95,7 +101,8 @@ async def executer(machine: Machine, commande, delai_s: float = 30) -> Resultat:
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
-        return Resultat(124, "", f"délai dépassé ({delai_s:.0f} s)")
+        suite = " ; la commande peut continuer à tourner sur la machine : vérifier avant de la relancer" if machine.acces == "ssh" else ""
+        return Resultat(124, "", f"délai dépassé ({delai_s:.0f} s){suite}")
     return Resultat(proc.returncode or 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"))
 
 

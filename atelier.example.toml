@@ -1,0 +1,15 @@
+# Configuration de foret-atelier (montage) sur le PC fixe Windows.
+# installer.ps1 la copie dans %LOCALAPPDATA%\foret-homelab\atelier.toml.
+
+# Lettres de lecteur plutôt que \\serveur\… : le rendu de FilmCraft n'ouvre pas les chemins réseau.
+clips = "X:/"                          # seul endroit où ranger_clips déplace des fichiers
+musique = "Y:/"
+projets = ["~/Videos"]                 # lus, jamais modifiés
+journal_tri = "~/rangement/ranger.log" # tri automatique des téléchargements yt-dlp ; à enlever si absent
+
+# ffmpeg = "C:/chemin/ffmpeg.exe"      # seulement si la détection échoue
+# ffprobe = "C:/chemin/ffprobe.exe"
+
+[ports]                                # ports ouverts par les lanceurs « bridge »
+FilmCraft = 9876
+EffectCraft = 9877

@@ -27,6 +27,7 @@ TOKENS_REPONSE = 900
 TOKENS_CONSIGNE = 700
 LIGNES_AUTOUR = 4            # contexte gardé autour d'une ligne qui correspond au filtre
 FICHIERS_MAX = 5_000
+EXTRAIT_MAX = 6_000          # sortie de brut=true, qui part directement chez Claude
 ATTENTE_S = 45               # au-delà, l'outil rend la main avec un numéro de tâche
 DELAI_REQUETE_S = 300
 EXTENSIONS_INTERDITES = {".pem", ".key", ".ppk", ".kdbx", ".pfx", ".p12", ".gpg", ".asc"}
@@ -178,7 +179,9 @@ def preparer(cfg: IALocale, fichier: str, filtre: str) -> tuple[str, str]:
 
     fichiers = _fichiers(chemin)
     if not motif:
-        return "\n".join(f.relative_to(chemin).as_posix() for f in fichiers), f"noms des {len(fichiers)} fichiers de {chemin.name}"
+        # Le nombre est donné au modèle : un petit modèle compte mal les longues listes.
+        noms = "\n".join(f.relative_to(chemin).as_posix() for f in fichiers)
+        return f"Nombre exact de fichiers : {len(fichiers)}\n{noms}", f"noms des {len(fichiers)} fichiers de {chemin.name}"
     blocs, nombre = [], 0
     for f in fichiers:
         try:
@@ -368,6 +371,18 @@ class IA:
         t.travail = asyncio.create_task(self._travailler(t, fichier, filtre))
         self.taches[numero] = t
         return await self._attendre(numero)
+
+    async def extraire(self, fichier: str, filtre: str) -> str:
+        """Lignes qui correspondent au filtre, telles quelles, sans appeler le modèle."""
+        try:
+            texte, source = await asyncio.to_thread(preparer, self.cfg, fichier, filtre)
+        except ErreurIA as e:
+            return f"Échec : {e}"
+        except OSError as e:
+            return f"Échec : lecture impossible ({e.strerror or e})."
+        if len(texte) > EXTRAIT_MAX:
+            texte = texte[:EXTRAIT_MAX] + f"\n[… {len(texte) - EXTRAIT_MAX} caractères de plus : filtre à resserrer, ou poser la question à Qwen]"
+        return f"[{source}]\n{texte}" if texte.strip() else f"Rien trouvé : {source}."
 
     async def reprendre(self, numero: str) -> str:
         if numero not in self.taches:

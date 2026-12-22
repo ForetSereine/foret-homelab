@@ -4,6 +4,8 @@
 
 Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de lancer des actions sûres**. Il tourne **sur le PC fixe sous Windows**, lancé par Claude Desktop (comme Craft Anything), et passe par **SSH avec ta clé habituelle** vers dell-1 et dell-2. Il n'expose rien sur Internet.
 
+Le dépôt contient aussi **foret-atelier**, un second serveur MCP pour le montage vidéo (clips, musique) : voir [Atelier de montage](#atelier-de-montage-foret-atelier).
+
 ## Ce qu'il sait faire
 
 | Outil | Type | Rôle |
@@ -13,9 +15,10 @@ Serveur MCP en Python qui permet à Claude de **lire l'état du homelab et de la
 | `sante_disques` | lecture | Résumé SMART (SAS et SATA) des disques déclarés |
 | `sauvegardes` | lecture | Derniers instantanés Restic d'AIsidian |
 | `exposition_tailscale` | lecture | Ce que Serve et Funnel publient sur dell-2 |
-| `inspecter` | lecture (mode local) | Disques (`lsblk`), montages et fstab, réseau, ports, services, système, OpenMediaVault, partages ; sans sudo |
-| `lister_actions` | lecture | Actions possibles, et historique des actions avec `historique=N` |
-| `reveiller` | action | Wake-on-LAN de **dell-1 et dell-2** |
+| `inspecter` | lecture (mode local) | Disques (`lsblk`), montages et fstab, réseau, ports, services, système, pannes, mises à jour, conteneurs (RAM comprise), pare-feu, Samba, OpenMediaVault, partages ; sans sudo |
+| `journal_service` | lecture (mode local) | Fin du journal systemd d'un service (smbd, tailscaled, fail2ban…) |
+| `lister_actions` | lecture | Actions possibles, et historique des actions avec `historique=N` (une ligne chacune ; `complet=true` ajoute les commandes) |
+| `reveiller` | action | Wake-on-LAN de **dell-1 et dell-2** (`tous` pour les deux) |
 | `redemarrer_conteneur` | action | Seulement les conteneurs de la liste blanche |
 | `lancer_sauvegarde` | action | Commande Restic fixée dans la config |
 | `lancer_action` | action | Actions prédéfinies (ex. `remonter-nfs-restic`) |
@@ -28,7 +31,7 @@ Hors `commande_admin`, volontairement **absent** : extinction, commandes libres,
 
 ## Sécurité
 - Rien n'est publié : seul Claude Desktop sur ton PC lance le serveur (transport stdio).
-- Les commandes sont des listes fixes, jamais du shell libre ; les secrets reconnus (`password=`, `token:`, `Bearer`, adresses SimpleX) sont masqués dans les sorties.
+- Les commandes sont des listes fixes, jamais du shell libre ; les secrets reconnus (`COUCHDB_PASSWORD=`, `"api_key": "…"`, `Bearer`, mots de passe dans une URL, jetons GitHub et Tailscale, clés privées, adresses SimpleX) sont masqués dans les sorties. C'est un filet, pas une garantie : ne pas afficher exprès un fichier de secrets.
 - Les commandes qui demandent `sudo` (SMART, montage NFS, état de Funnel) passent par `sudo -n` : il faut la règle `deploy/sudoers-foret`, limitée à ces 3 commandes exactes.
 - Le MCP utilise ta clé SSH : il peut donc techniquement faire ce que tu peux faire en SSH, mais le code ne lance que les commandes listées ici.
 - `commande_admin` n'existe qu'en mode stdio et seulement si `[admin] actif = true` : chaque commande ouvre une fenêtre sur ton écran (machine, utilisateur, raison, commande complète), bouton par défaut « Non », refus automatique au bout du délai. Jamais en mode HTTP public.
@@ -53,26 +56,24 @@ sudo install -m 0440 ~/sudoers-foret /etc/sudoers.d/foret-homelab
 rm ~/sudoers-foret
 ```
 
+Facultatif, pour que `journal_service` et `inspecter pannes` voient tous les journaux système : `sudo usermod -aG systemd-journal foret`, puis se reconnecter.
+
 ### 3. Installer et brancher à Claude (PowerShell sur le PC, sans admin)
 ```powershell
 cd $HOME\Downloads\foret-homelab
 powershell -ExecutionPolicy Bypass -File .\installer.ps1
 ```
 Le script :
-1. vérifie Python ;
-2. installe le MCP dans `%LOCALAPPDATA%\foret-homelab\venv` ;
-3. crée `config.toml` et l'ouvre dans le Bloc-notes : remplace les deux adresses MAC (et l'IP de la passerelle, ou supprime son bloc), enregistre, ferme ;
-4. teste SSH vers chaque serveur allumé ;
-5. ferme Claude s'il tourne (il demande avant), sauvegarde sa config et y ajoute `foret-homelab` (version Store : `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`).
+1. vérifie Python et ferme Claude s'il tourne (il demande avant) ;
+2. installe les deux MCP dans `%LOCALAPPDATA%\foret-homelab\venv` (`-SansAtelier` pour s'en tenir au homelab) ;
+3. crée `atelier.toml`, puis `config.toml` et l'ouvre dans le Bloc-notes : remplace les deux adresses MAC (et l'IP de la passerelle, ou supprime son bloc), enregistre, ferme ;
+4. teste l'atelier, puis SSH vers chaque serveur allumé ;
+5. sauvegarde la config de Claude et y ajoute `foret-homelab` et `foret-atelier` (version Store : `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`).
 
-Rouvre Claude : les outils `foret-homelab` apparaissent dans les conversations reliées au PC.
+Rouvre Claude : les outils apparaissent dans les conversations reliées au PC.
 
 ### Mettre à jour plus tard
-Relancer `installer.ps1` depuis la nouvelle version : la config est gardée. Sans re-télécharger le dossier, dans PowerShell sur le PC :
-```powershell
-& "$env:LOCALAPPDATA\foret-homelab\venv\Scripts\python.exe" -m pip install --upgrade https://github.com/ForetSereine/foret-homelab/archive/refs/heads/main.zip
-```
-puis redémarrer Claude Desktop.
+Relancer `installer.ps1` depuis la nouvelle version : les configs sont gardées et Claude est fermé avant l'installation (sinon pip échoue avec `WinError 32`).
 
 ## Administration (commandes validées à l'écran)
 Pour les gros chantiers (installer OpenMediaVault, monter des disques…), Claude peut proposer des commandes libres que tu valides une par une.
@@ -106,10 +107,28 @@ dossiers = ["~/Downloads"]       # seuls dossiers lisibles, avec le vault
 vault = "auto"                   # vault Obsidian détecté ; "" pour ne pas le donner
 ```
 - `fichier` : un chemin, ou `vault/…`. Un dossier **avec** `filtre` (regex) cherche dans le contenu des fichiers texte ; **sans** filtre, seuls les noms de fichiers sont lus.
+- `brut=true` avec un `filtre` renvoie les lignes trouvées telles quelles, sans le modèle : pour un passage exact, ou si Lemonade est éteint.
 - Un texte trop long pour le contexte est lu par morceaux, puis synthétisé. Au-delà de 45 s, l'outil rend un numéro de tâche à rappeler.
 - Lecture seule, mode stdio seulement. Refusés : ce qui sort des dossiers autorisés (liens symboliques compris), les chemins réseau, les dossiers et fichiers cachés, les clés (`id_*`, `.pem`, `.kdbx`…).
 - L'adresse de l'IA doit être sur cette machine : le texte ne quitte pas le PC, **mais la réponse, elle, part chez Claude**. Ne liste pas de dossier dont même un résumé doit rester privé.
 - `foret-homelab verifier` teste les dossiers, le vault et le modèle.
+
+## Atelier de montage (`foret-atelier`)
+Ce qui manque à Claude pour monter avec les MCP intégrés de FilmCraft et EffectCraft ([artcraft-claude-mcp](https://github.com/ForetSereine/artcraft-claude-mcp)) : trouver les bons clips, les voir, et mesurer la musique.
+
+| Outil | Type | Rôle |
+| --- | --- | --- |
+| `etat_atelier` | lecture | Lecteurs `X:` et `Y:`, ports de FilmCraft et EffectCraft, ffmpeg, place libre, plan d'alimentation, tri automatique |
+| `chercher_clips` | lecture | Bibliothèque de clips ou de musique, avec les chemins prêts à importer |
+| `infos_medias` | lecture | Durée, taille, images par seconde, codec, et vitesse conseillée dans la séquence (240 i/s → 25 % en 60 i/s) |
+| `planche` | lecture | Planche-contact d'un clip : une image, 1 à 20 vignettes, avec leurs instants |
+| `plans` | lecture | Découpe un pack en plans (changements d'image) |
+| `analyser_musique` | lecture | Tempo, premier temps, drops, silences, passages sans basses, énergie, liste des temps pour les marqueurs |
+| `ranger_clips` | action | Déplace des clips dans la bibliothèque ; n'écrase rien, ne supprime rien, simulation par défaut |
+
+Réglages dans `%LOCALAPPDATA%\foret-homelab\atelier.toml`. Seuls les dossiers déclarés sont lus, et `ranger_clips` ne sort pas du dossier `clips`. Déplacements journalisés dans `atelier.log`. ffmpeg est nécessaire (`winget install Gyan.FFmpeg`).
+
+Le tempo est mesuré, pas entendu : un morceau à 175 BPM peut ressortir à 87,5, et les deux comptes sont donnés.
 
 ## Dépannage
 - **Test SSH « Permission denied » ou « Host key verification failed »** : te connecter une fois à la main, avec l'adresse IP exacte de la config (`ssh foret@192.168.0.230`), accepter l'empreinte, puis relancer `installer.ps1`.

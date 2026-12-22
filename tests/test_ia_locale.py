@@ -160,7 +160,7 @@ def test_vault_avec_filtre_et_noms(tmp_path, cfg, lemonade):
     assert "Qwen n'a pas été appelé" in appeler(mcp, question="q", fichier="vault", filtre="introuvable")
     assert len(lemonade.requetes) == n
     appeler(mcp, question="Trie", fichier="vault")
-    assert lemonade.requetes[-1]["texte"] == "00-Inbox/autre.md\n00-Inbox/nfs.md"
+    assert lemonade.requetes[-1]["texte"] == "Nombre exact de fichiers : 2\n00-Inbox/autre.md\n00-Inbox/nfs.md"
     assert "filtre invalide" in appeler(mcp, question="q", fichier="vault", filtre="(")
 
 
